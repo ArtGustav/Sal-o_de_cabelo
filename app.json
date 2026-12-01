@@ -1,0 +1,26 @@
+{
+  "expo": {
+    "name": "Salão - IA Secretária",
+    "slug": "salao-ia-secretaria",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "splash": {
+      "backgroundColor": "#FFF8F5"
+    },
+    "assetBundlePatterns": [
+      "**/*"
+    ],
+    "plugins": [
+      "expo-font",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Permita que o Salão acesse suas fotos para salvar resultados das sessões.",
+          "cameraPermission": "Permita que o Salão use a câmera para registrar resultados das sessões.",
+          "microphonePermission": false
+        }
+      ]
+    ]
+  }
+}
