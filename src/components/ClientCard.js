@@ -1,9 +1,11 @@
 import React from 'react';
 import { StyleSheet } from 'react-native';
 import { Image, Pressable, Text, View } from './AdaptiveUI';
+import { normalizeClientPhotos } from '../services/clientPhotos';
 import colors from '../theme';
 
 export default function ClientCard({ client, onPress, showPhone = true }) {
+  const photoCount = normalizeClientPhotos(client.photos, client.id).length;
   return (
     <Pressable onPress={onPress} style={styles.card}>
       {client.avatar
@@ -11,10 +13,10 @@ export default function ClientCard({ client, onPress, showPhone = true }) {
         : <View style={[styles.avatar, styles.avatarFallback]}><Text style={styles.initial}>{client.name[0]}</Text></View>}
       <View style={styles.info}>
         <Text style={styles.name}>{client.name}</Text>
-        {showPhone && <Text style={styles.phone}>{client.phone}</Text>}
-        <Text style={styles.history}>{client.photos.length} fotos no histórico</Text>
+        {showPhone && !!client.phone && <Text style={styles.phone}>{client.phone}</Text>}
+        <Text style={styles.history}>{photoCount} fotos no histórico</Text>
       </View>
-      <View style={styles.countPill}><Text style={styles.count}>{client.photos.length}</Text></View>
+      <View style={styles.countPill}><Text style={styles.count}>{photoCount}</Text></View>
       <Text style={styles.chevron}>›</Text>
     </Pressable>
   );

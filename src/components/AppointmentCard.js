@@ -29,7 +29,7 @@ export default function AppointmentCard({ appointment, onComplete, onEdit, onDel
       </View>
       {appointment.status !== 'completed' && (
         <Pressable onPress={onComplete} style={styles.completeButton} accessibilityRole="button" accessibilityLabel="Marcar atendimento como concluído">
-          <Ionicons name="checkmark-circle-outline" size={18} color={colors.primaryDark} />
+          <Ionicons name="checkmark-circle-outline" size={18} color={colors.primary} />
           <Text style={styles.completeText}>Marcar como concluído</Text>
         </Pressable>
       )}
@@ -38,16 +38,16 @@ export default function AppointmentCard({ appointment, onComplete, onEdit, onDel
 }
 
 const styles = StyleSheet.create({
-  card: { backgroundColor: colors.surface, borderRadius: 14, padding: 11, marginBottom: 8, borderWidth: 1, borderColor: colors.border },
+  card: { backgroundColor: colors.surface, borderRadius: 12, padding: 9, marginBottom: 6, borderWidth: 1, borderColor: colors.border },
   row: { flexDirection: 'row', alignItems: 'center' },
-  timeColumn: { width: 58, borderRightWidth: 1, borderRightColor: colors.border, marginRight: 10, paddingRight: 8 },
-  time: { color: colors.primary, fontWeight: '800', fontSize: 16 },
-  day: { color: colors.muted, fontSize: 12, marginTop: 4 },
-  details: { flex: 1, gap: 5, paddingVertical: 2 },
-  client: { color: colors.ink, fontWeight: '700', fontSize: 16 },
-  service: { color: colors.muted, fontSize: 14 },
-  iconActions: { flexDirection: 'row', marginLeft: 5 },
-  iconButton: { width: 38, height: 40, alignItems: 'center', justifyContent: 'center', borderRadius: 10, backgroundColor: colors.background, marginLeft: 4 },
-  completeButton: { minHeight: 40, borderRadius: 10, backgroundColor: colors.soft, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7, marginTop: 9 },
-  completeText: { color: colors.primaryDark, fontWeight: '700', fontSize: 13 },
+  timeColumn: { width: 54, borderRightWidth: 1, borderRightColor: colors.border, marginRight: 8, paddingRight: 7 },
+  time: { color: colors.primary, fontWeight: '800', fontSize: 15 },
+  day: { color: colors.muted, fontSize: 11, marginTop: 2 },
+  details: { flex: 1, gap: 3, paddingVertical: 1 },
+  client: { color: colors.ink, fontWeight: '700', fontSize: 15 },
+  service: { color: colors.muted, fontSize: 13 },
+  iconActions: { flexDirection: 'row', marginLeft: 3 },
+  iconButton: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center', borderRadius: 9, backgroundColor: colors.background, marginLeft: 3 },
+  completeButton: { minHeight: 36, borderRadius: 9, backgroundColor: colors.soft, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, marginTop: 6 },
+  completeText: { color: colors.primary, fontWeight: '700', fontSize: 13 },
 });

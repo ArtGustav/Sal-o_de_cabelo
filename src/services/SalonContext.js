@@ -1,5 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { initialSalonData } from '../data/mockData';
+import { normalizeClientPhotos } from './clientPhotos';
 import { loadSalonData, saveSalonData } from './storage';
 
 const SalonContext = createContext(null);
@@ -70,14 +71,61 @@ export function SalonProvider({ children }) {
     });
   }, [commit, data]);
 
+  const addClient = useCallback(async (details) => {
+    const name = typeof details.name === 'string' ? details.name.trim() : '';
+    if (!name) throw new Error('Informe o nome da cliente.');
+
+    const normalizeText = (value) => String(value || '')
+      .trim()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLocaleLowerCase('pt-BR');
+    const phone = typeof details.phone === 'string' ? details.phone.trim() : '';
+    const email = typeof details.email === 'string' ? details.email.trim() : '';
+    const normalizedName = normalizeText(name);
+    const normalizedPhone = phone.replace(/\D/g, '');
+    const normalizedEmail = normalizeText(email);
+    const duplicate = data.clients.some((client) => (
+      normalizeText(client.name) === normalizedName
+      || (normalizedPhone && String(client.phone || '').replace(/\D/g, '') === normalizedPhone)
+      || (normalizedEmail && normalizeText(client.email) === normalizedEmail)
+    ));
+
+    if (duplicate) {
+      throw new Error('Já existe uma cliente com esse nome, telefone ou e-mail. Confira os cadastros antes de continuar.');
+    }
+
+    let id = `client-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    while (data.clients.some((client) => client.id === id)) {
+      id = `client-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    }
+    const client = {
+      id,
+      name,
+      phone,
+      email,
+      notes: typeof details.notes === 'string' ? details.notes.trim() : '',
+      avatar: '',
+      photos: [],
+    };
+
+    await commit({ ...data, clients: [...data.clients, client] });
+  }, [commit, data]);
+
   const addClientPhoto = useCallback(async (clientId, photo) => {
     const client = data.clients.find((item) => item.id === clientId);
     if (!client) throw new Error('Cliente não encontrada para salvar a foto.');
+    const newPhotos = normalizeClientPhotos([photo], clientId);
+    if (newPhotos.length === 0) throw new Error('A foto selecionada não possui um endereço de imagem válido.');
+    const photos = normalizeClientPhotos([
+      ...(Array.isArray(client.photos) ? client.photos : []),
+      newPhotos[0],
+    ], clientId);
 
     await commit({
       ...data,
       clients: data.clients.map((item) => item.id === clientId
-        ? { ...item, photos: [...(Array.isArray(item.photos) ? item.photos : []), photo] }
+        ? { ...item, photos }
         : item),
     });
   }, [commit, data]);
@@ -108,9 +156,9 @@ export function SalonProvider({ children }) {
   }, [commit]);
 
   const value = useMemo(() => ({
-    ...data, loading, error, addAppointment, updateAppointment, deleteAppointment, addClientPhoto, updateClient,
+    ...data, loading, error, addAppointment, updateAppointment, deleteAppointment, addClient, addClientPhoto, updateClient,
     updatePreferences, restoreDemoData,
-  }), [data, loading, error, addAppointment, updateAppointment, deleteAppointment, addClientPhoto, updateClient, updatePreferences, restoreDemoData]);
+  }), [data, loading, error, addAppointment, updateAppointment, deleteAppointment, addClient, addClientPhoto, updateClient, updatePreferences, restoreDemoData]);
 
   return <SalonContext.Provider value={value}>{children}</SalonContext.Provider>;
 }

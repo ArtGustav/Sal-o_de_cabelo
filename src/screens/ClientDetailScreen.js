@@ -5,6 +5,7 @@ import ClientEditModal from '../components/ClientEditModal';
 import EmptyState from '../components/EmptyState';
 import PhotoResultItem from '../components/PhotoResultItem';
 import { useSalon } from '../services/SalonContext';
+import { normalizeClientPhotos } from '../services/clientPhotos';
 import { pickClientPhoto } from '../services/photoPicker';
 import colors from '../theme';
 
@@ -38,9 +39,12 @@ export default function ClientDetailScreen({ route }) {
   const [photoError, setPhotoError] = useState('');
   const client = clients.find((item) => item.id === route.params?.clientId)
     || route.params?.client;
-  const photos = Array.isArray(client?.photos)
-    ? [...client.photos].sort((a, b) => new Date(b.date) - new Date(a.date))
-    : [];
+  const photos = normalizeClientPhotos(client?.photos, client?.id)
+    .sort((a, b) => {
+      const firstDate = Date.parse(b.date);
+      const secondDate = Date.parse(a.date);
+      return (Number.isFinite(firstDate) ? firstDate : 0) - (Number.isFinite(secondDate) ? secondDate : 0);
+    });
   const selectedPhoto = selectedPhotoIndex === null ? null : photos[selectedPhotoIndex];
   const clientServices = useMemo(() => services
     .filter((item) => item.clientId === client?.id)
@@ -97,7 +101,7 @@ export default function ClientDetailScreen({ route }) {
               </View>
               <Text style={styles.name}>{client.name}</Text>
               {!!client.notes && <Text style={styles.bio}>{client.notes}</Text>}
-              {preferences.showClientPhone && <Text style={styles.contact}>{client.phone}</Text>}
+              {preferences.showClientPhone && !!client.phone && <Text style={styles.contact}>{client.phone}</Text>}
               {!!client.email && <Text style={styles.contact}>{client.email}</Text>}
               <Pressable onPress={() => setEditVisible(true)} style={styles.editClientButton} accessibilityRole="button">
                 <Ionicons name="create-outline" size={18} color={colors.primary} />
@@ -261,7 +265,7 @@ const styles = StyleSheet.create({
   disabledButton: { opacity: 0.6 },
   uploadingText: { color: colors.muted, fontSize: 13, marginTop: 7 },
   photoError: { color: colors.danger, backgroundColor: '#F9E8E6', borderRadius: 9, padding: 10, marginTop: 7, fontSize: 14, lineHeight: 20 },
-  gridRow: { justifyContent: 'space-between', gap: 3 },
+  gridRow: { justifyContent: 'space-between' },
   serviceRow: { flexDirection: 'row', alignItems: 'center', backgroundColor: colors.surface, borderRadius: 12, borderWidth: 1, borderColor: colors.border, padding: 10, marginBottom: 7 },
   serviceIcon: { width: 30, height: 30, borderRadius: 10, backgroundColor: colors.soft, justifyContent: 'center', alignItems: 'center', marginRight: 9 },
   serviceInfo: { flex: 1 },

@@ -12,17 +12,17 @@ export default function ClientEditModal({ visible, client, onClose, onSave }) {
   const [error, setError] = useState('');
 
   useEffect(() => {
-    if (!visible || !client) return;
-    setName(client.name || '');
-    setPhone(client.phone || '');
-    setEmail(client.email || '');
-    setNotes(client.notes || '');
+    if (!visible) return;
+    setName(client?.name || '');
+    setPhone(client?.phone || '');
+    setEmail(client?.email || '');
+    setNotes(client?.notes || '');
     setError('');
   }, [visible, client]);
 
   const submit = async () => {
     if (!name.trim()) {
-      setError('O nome da cliente não pode ficar vazio.');
+      setError('Informe o nome da cliente.');
       return;
     }
     setSaving(true);
@@ -45,15 +45,15 @@ export default function ClientEditModal({ visible, client, onClose, onSave }) {
             <View style={styles.sheet}>
               <View style={styles.headingRow}>
                 <View>
-                  <Text style={styles.eyebrow}>PERFIL</Text>
-                  <Text style={styles.heading}>Editar cliente</Text>
+                  <Text style={styles.eyebrow}>{client ? 'PERFIL' : 'CADASTRO'}</Text>
+                  <Text style={styles.heading}>{client ? 'Editar cliente' : 'Novo cliente'}</Text>
                 </View>
                 <Pressable onPress={onClose} disabled={saving} style={styles.closeButton} accessibilityLabel="Fechar edição">
                   <Text style={styles.closeText}>×</Text>
                 </Pressable>
               </View>
               <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.form}>
-                <Text style={styles.label}>Nome</Text>
+                <Text style={styles.label}>Nome *</Text>
                 <TextInput value={name} onChangeText={setName} style={styles.input} accessibilityLabel="Nome da cliente" />
                 <Text style={styles.label}>Telefone</Text>
                 <TextInput value={phone} onChangeText={setPhone} style={styles.input} keyboardType="phone-pad" accessibilityLabel="Telefone da cliente" />
@@ -72,7 +72,9 @@ export default function ClientEditModal({ visible, client, onClose, onSave }) {
                 />
                 {!!error && <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
                 <Pressable onPress={submit} disabled={saving} style={[styles.submitButton, saving && styles.disabled]}>
-                  {saving ? <ActivityIndicator color="#FFFFFF" /> : <Text style={styles.submitText}>Salvar alterações</Text>}
+                  {saving
+                    ? <ActivityIndicator color="#FFFFFF" />
+                    : <Text style={styles.submitText}>{client ? 'Salvar alterações' : 'Cadastrar cliente'}</Text>}
                 </Pressable>
               </ScrollView>
             </View>
