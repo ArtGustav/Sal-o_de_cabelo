@@ -1,6 +1,6 @@
 import React from 'react';
 import { DefaultTheme, NavigationContainer } from '@react-navigation/native';
-import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
+import { createMaterialTopTabNavigator } from '@react-navigation/material-top-tabs';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { StatusBar } from 'expo-status-bar';
 import { StyleSheet } from 'react-native';
@@ -15,20 +15,31 @@ import ClientDetailScreen from './src/screens/ClientDetailScreen';
 import AppointmentDetailScreen from './src/screens/AppointmentDetailScreen';
 import SettingsScreen from './src/screens/SettingsScreen';
 
-const Tab = createBottomTabNavigator();
+const Tab = createMaterialTopTabNavigator();
 const Stack = createNativeStackNavigator();
 
 function MainTabs() {
   const { colors, fontScale, largeTargets } = useAppearance();
   return (
     <Tab.Navigator
+      tabBarPosition="bottom"
       screenOptions={({ route }) => ({
         headerShown: false,
+        swipeEnabled: true,
+        animationEnabled: true,
+        lazy: true,
+        lazyPreloadDistance: 1,
         tabBarActiveTintColor: colors.primary,
         tabBarInactiveTintColor: colors.muted,
-        tabBarStyle: { backgroundColor: colors.surface, borderTopColor: colors.border, paddingTop: 4 },
+        tabBarStyle: {
+          backgroundColor: colors.surface,
+          borderTopColor: colors.border,
+          borderTopWidth: StyleSheet.hairlineWidth,
+          paddingTop: 4,
+        },
+        tabBarIndicatorStyle: { backgroundColor: 'transparent' },
         tabBarItemStyle: largeTargets ? { minHeight: 62 } : undefined,
-        tabBarLabelStyle: { fontSize: 12 * fontScale, fontWeight: '700' },
+        tabBarLabelStyle: { fontSize: 12 * fontScale, fontWeight: '700', textTransform: 'none' },
         tabBarIcon: ({ color, size }) => {
           const icons = {
             Agenda: 'calendar-outline',
@@ -92,6 +103,8 @@ function RootNavigator() {
           headerTintColor: colors.primary,
           headerTitleStyle: { color: colors.ink, fontWeight: '700', fontSize: 20 * fontScale },
           contentStyle: { backgroundColor: colors.background },
+          animation: 'slide_from_right',
+          gestureEnabled: true,
         }}
       >
         <Stack.Screen name="Início" component={MainTabs} options={{ headerShown: false }} />

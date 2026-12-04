@@ -130,6 +130,45 @@ export function SalonProvider({ children }) {
     });
   }, [commit, data]);
 
+  const deleteClientPhoto = useCallback(async (clientId, photoId) => {
+    const client = data.clients.find((item) => item.id === clientId);
+    if (!client) throw new Error('Cliente não encontrada para excluir a foto.');
+    const photos = normalizeClientPhotos(client.photos, clientId);
+    if (!photos.some((photo) => photo.id === photoId)) {
+      throw new Error('Foto não encontrada no histórico da cliente.');
+    }
+
+    await commit({
+      ...data,
+      clients: data.clients.map((item) => item.id === clientId
+        ? { ...item, photos: photos.filter((photo) => photo.id !== photoId) }
+        : item),
+    });
+  }, [commit, data]);
+
+  const updateClientPhotoService = useCallback(async (clientId, photoId, service) => {
+    const serviceName = typeof service === 'string' ? service.trim() : '';
+    if (!serviceName) throw new Error('Informe o serviço associado à foto.');
+    const client = data.clients.find((item) => item.id === clientId);
+    if (!client) throw new Error('Cliente não encontrada para editar a foto.');
+    const photos = normalizeClientPhotos(client.photos, clientId);
+    if (!photos.some((photo) => photo.id === photoId)) {
+      throw new Error('Foto não encontrada no histórico da cliente.');
+    }
+
+    await commit({
+      ...data,
+      clients: data.clients.map((item) => item.id === clientId
+        ? {
+          ...item,
+          photos: photos.map((photo) => photo.id === photoId
+            ? { ...photo, service: serviceName }
+            : photo),
+        }
+        : item),
+    });
+  }, [commit, data]);
+
   const updateClient = useCallback(async (clientId, changes) => {
     const client = data.clients.find((item) => item.id === clientId);
     if (!client) throw new Error('Cliente não encontrada.');
@@ -156,9 +195,9 @@ export function SalonProvider({ children }) {
   }, [commit]);
 
   const value = useMemo(() => ({
-    ...data, loading, error, addAppointment, updateAppointment, deleteAppointment, addClient, addClientPhoto, updateClient,
-    updatePreferences, restoreDemoData,
-  }), [data, loading, error, addAppointment, updateAppointment, deleteAppointment, addClient, addClientPhoto, updateClient, updatePreferences, restoreDemoData]);
+    ...data, loading, error, addAppointment, updateAppointment, deleteAppointment, addClient, addClientPhoto, deleteClientPhoto,
+    updateClientPhotoService, updateClient, updatePreferences, restoreDemoData,
+  }), [data, loading, error, addAppointment, updateAppointment, deleteAppointment, addClient, addClientPhoto, deleteClientPhoto, updateClientPhotoService, updateClient, updatePreferences, restoreDemoData]);
 
   return <SalonContext.Provider value={value}>{children}</SalonContext.Provider>;
 }

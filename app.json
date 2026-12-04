@@ -5,6 +5,10 @@
     "version": "1.0.0",
     "orientation": "portrait",
     "userInterfaceStyle": "light",
+    "android": {
+      "package": "com.artgustav.salaodecabeloia",
+      "softwareKeyboardLayoutMode": "resize"
+    },
     "splash": {
       "backgroundColor": "#FFF8F5"
     },
@@ -21,6 +25,12 @@
           "microphonePermission": false
         }
       ]
-    ]
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "45273c23-642a-44f4-a806-7e0b0610727c"
+      }
+    },
+    "owner": "guz_dev"
   }
 }

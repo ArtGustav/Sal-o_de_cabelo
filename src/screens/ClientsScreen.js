@@ -47,7 +47,7 @@ export default function ClientsScreen({ navigation }) {
               value={query}
               onChangeText={setQuery}
               placeholder="Buscar por nome, telefone ou e-mail"
-              placeholderTextColor="#A3918C"
+              placeholderTextColor={colors.muted}
               accessibilityLabel="Buscar clientes por nome, telefone ou e-mail"
               style={styles.search}
             />
@@ -79,7 +79,7 @@ const styles = StyleSheet.create({
   eyebrow: { color: colors.primary, fontSize: 12, fontWeight: '800', letterSpacing: 1, marginBottom: 3 },
   heading: { color: colors.ink, fontSize: 23, fontWeight: '800', letterSpacing: -0.5 },
   resultCount: { color: colors.muted, fontSize: 13, marginTop: 1 },
-  newClientButton: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 3, minHeight: 42, borderRadius: 10, backgroundColor: colors.primary, paddingHorizontal: 9 },
+  newClientButton: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 3, minHeight: 42, borderRadius: 10, backgroundColor: colors.primaryDark, paddingHorizontal: 9 },
   newClientText: { color: '#FFFFFF', fontSize: 13, fontWeight: '700' },
   search: { backgroundColor: colors.surface, borderRadius: 11, borderWidth: 1, borderColor: colors.border, paddingHorizontal: 13, paddingVertical: 11, marginBottom: 11, color: colors.ink, fontSize: 15 },
 });

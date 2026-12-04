@@ -3,14 +3,14 @@ import { StyleSheet } from 'react-native';
 import { Image, Pressable, Text, View } from './AdaptiveUI';
 import colors from '../theme';
 
-export default function PhotoResultItem({ photo, variant = 'card', onPress }) {
+export default function PhotoResultItem({ photo, variant = 'card', onPress, size }) {
   if (variant === 'grid') {
     return (
       <Pressable
         onPress={onPress}
         accessibilityRole="button"
         accessibilityLabel={`Ver sessão: ${photo.title}`}
-        style={styles.gridItem}
+        style={[styles.gridItem, size ? { width: size, height: size } : null]}
       >
         <Image source={{ uri: photo.image }} style={styles.gridImage} resizeMode="cover" />
       </Pressable>

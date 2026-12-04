@@ -106,7 +106,7 @@ export default function AssistantScreen() {
 
   return (
     <SafeAreaView style={styles.safeArea} edges={['top']}>
-      <KeyboardAvoidingView style={styles.screen} behavior={Platform.OS === 'ios' ? 'padding' : undefined} keyboardVerticalOffset={90}>
+      <KeyboardAvoidingView style={styles.screen} behavior={Platform.OS === 'ios' ? 'padding' : 'height'} keyboardVerticalOffset={Platform.OS === 'ios' ? 90 : 0}>
         <FlatList
           ref={listRef}
           style={styles.list}
@@ -182,7 +182,7 @@ export default function AssistantScreen() {
             value={input}
             onChangeText={setInput}
             placeholder="Escreva sua solicitação..."
-            placeholderTextColor="#A3918C"
+            placeholderTextColor={colors.muted}
             style={styles.input}
             multiline
             maxLength={1000}
@@ -230,6 +230,6 @@ const styles = StyleSheet.create({
   error: { color: '#843A38', fontSize: 13, lineHeight: 18, marginTop: 3 },
   composer: { flexDirection: 'row', alignItems: 'flex-end', paddingHorizontal: 12, paddingVertical: 9, gap: 8, backgroundColor: colors.surface, borderTopWidth: 1, borderTopColor: colors.border },
   input: { flex: 1, backgroundColor: colors.background, borderRadius: 15, maxHeight: 96, paddingHorizontal: 13, paddingVertical: 11, color: colors.ink, fontSize: 15 },
-  sendButton: { width: 44, height: 44, backgroundColor: colors.primary, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
+  sendButton: { width: 44, height: 44, backgroundColor: colors.primaryDark, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
   sendDisabled: { opacity: 0.5 },
 });

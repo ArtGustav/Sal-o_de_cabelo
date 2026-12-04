@@ -79,13 +79,14 @@ export function View({ style, ...props }) {
   return <NativeView {...props} style={mapStyle(style, colors)} />;
 }
 
-export function Pressable({ style, ...props }) {
+export function Pressable({ style, disabled, ...props }) {
   const { colors, largeTargets } = useAppearance();
   const adaptiveStyle = (state) => {
     const resolved = typeof style === 'function' ? style(state) : style;
-    return touchTargetStyle(mapStyle(resolved, colors), largeTargets);
+    const mapped = touchTargetStyle(mapStyle(resolved, colors), largeTargets);
+    return state.pressed && !disabled ? [mapped, styles.pressed] : mapped;
   };
-  return <NativePressable {...props} style={adaptiveStyle} />;
+  return <NativePressable {...props} disabled={disabled} style={adaptiveStyle} />;
 }
 
 export function Image({ style, ...props }) {
@@ -152,3 +153,7 @@ export function Icon({ color, size = 20, ...props }) {
     />
   );
 }
+
+const styles = StyleSheet.create({
+  pressed: { opacity: 0.78, transform: [{ scale: 0.98 }] },
+});

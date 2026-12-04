@@ -57,6 +57,6 @@ const styles = StyleSheet.create({
   divider: { height: 1, backgroundColor: colors.border, marginVertical: 13 },
   label: { color: colors.muted, fontSize: 13, marginTop: 13, marginBottom: 5 },
   value: { color: colors.ink, fontSize: 15, textTransform: 'capitalize' },
-  button: { backgroundColor: colors.primary, borderRadius: 10, paddingVertical: 11, alignItems: 'center', marginTop: 18 },
+  button: { backgroundColor: colors.primaryDark, borderRadius: 10, paddingVertical: 11, alignItems: 'center', marginTop: 18 },
   buttonText: { color: '#FFFFFF', fontWeight: '700' },
 });

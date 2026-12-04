@@ -1,8 +1,17 @@
 function isValidPhotoUri(uri) {
   if (typeof uri !== 'string' || !uri.trim()) return false;
   const value = uri.trim();
-  return /^https?:\/\/[^/\s?#]+(?:[/?#][^\s]*)?$/i.test(value)
-    || /^file:\/\/\/\S+$/i.test(value)
+  if (/\s/.test(value)) return false;
+  if (/^https?:\/\//i.test(value)) {
+    try {
+      const url = new URL(value);
+      return (url.protocol === 'http:' || url.protocol === 'https:') && Boolean(url.hostname);
+    } catch {
+      return false;
+    }
+  }
+
+  return /^file:\/\/\/\S+$/i.test(value)
     || /^content:\/\/\S+$/i.test(value)
     || /^ph:\/\/\S+$/i.test(value)
     || /^data:image\/[a-z0-9.+-]+(?:;[^,]*)?,\S+$/i.test(value);

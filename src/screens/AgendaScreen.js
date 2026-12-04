@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
-import { Alert, Modal, StyleSheet } from 'react-native';
-import { FlatList, Icon as Ionicons, Pressable, SafeAreaView, ScrollView, Text, TextInput, View } from '../components/AdaptiveUI';
+import { Alert, Modal, Platform, StyleSheet } from 'react-native';
+import { FlatList, Icon as Ionicons, KeyboardAvoidingView, Pressable, SafeAreaView, ScrollView, Text, TextInput, View } from '../components/AdaptiveUI';
 import AppointmentCard from '../components/AppointmentCard';
 import AppointmentFormModal from '../components/AppointmentFormModal';
 import EmptyState from '../components/EmptyState';
@@ -223,8 +223,9 @@ export default function AgendaScreen({ navigation }) {
               </ScrollView>
               <Pressable
                 onPress={openFilters}
-                style={styles.filterButton}
+                style={[styles.filterButton, hasActiveFilters && styles.filterButtonActive]}
                 accessibilityRole="button"
+                accessibilityState={{ selected: hasActiveFilters }}
                 accessibilityLabel={activeFilterCount ? `Filtros, ${activeFilterCount} ativos` : 'Abrir filtros'}
               >
                 <Ionicons name="options-outline" size={17} color={hasActiveFilters ? '#FFFFFF' : colors.primary} />
@@ -270,19 +271,27 @@ export default function AgendaScreen({ navigation }) {
         animationType="slide"
         onRequestClose={() => setFiltersVisible(false)}
       >
-        <View style={styles.modalBackdrop}>
+        <KeyboardAvoidingView
+          style={styles.modalBackdrop}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        >
           <Pressable style={styles.modalDismissArea} onPress={() => setFiltersVisible(false)} accessibilityLabel="Fechar filtros" />
-          <View style={styles.filterModal}>
-            <View style={styles.modalHandle} />
-            <View style={styles.modalHeading}>
-              <View>
-                <Text style={styles.dialogTitle}>Filtros da agenda</Text>
-                <Text style={styles.dialogDescription}>Combine status e período.</Text>
+          <SafeAreaView style={styles.filterModal} edges={['bottom']}>
+              <View style={styles.modalHandle} />
+              <View style={styles.modalHeading}>
+                <View>
+                  <Text style={styles.dialogTitle}>Filtros da agenda</Text>
+                  <Text style={styles.dialogDescription}>Combine status e período.</Text>
+                </View>
+                <Pressable onPress={() => setFiltersVisible(false)} style={styles.closeModalButton} accessibilityRole="button" accessibilityLabel="Fechar filtros">
+                  <Ionicons name="close" size={22} color={colors.muted} />
+                </Pressable>
               </View>
-              <Pressable onPress={() => setFiltersVisible(false)} style={styles.closeModalButton} accessibilityRole="button" accessibilityLabel="Fechar filtros">
-                <Ionicons name="close" size={22} color={colors.muted} />
-              </Pressable>
-            </View>
+              <ScrollView
+                style={styles.filterScroll}
+                contentContainerStyle={styles.filterScrollContent}
+                keyboardShouldPersistTaps="handled"
+              >
             <Text style={styles.modalSectionTitle}>Status</Text>
             <View style={styles.modalOptionRow}>
               {statusFilters.map((filter) => renderFilterChip(
@@ -312,7 +321,7 @@ export default function AgendaScreen({ navigation }) {
                   setDateError('');
                 }}
                 placeholder="DD/MM/AAAA"
-                placeholderTextColor="#A3918C"
+                placeholderTextColor={colors.muted}
                 keyboardType="number-pad"
                 maxLength={10}
                 style={styles.dateInput}
@@ -331,8 +340,9 @@ export default function AgendaScreen({ navigation }) {
                 <Text style={styles.applyDateText}>Ver resultados</Text>
               </Pressable>
             </View>
-          </View>
-        </View>
+              </ScrollView>
+          </SafeAreaView>
+        </KeyboardAvoidingView>
       </Modal>
       <AppointmentFormModal
         visible={formVisible}
@@ -359,26 +369,29 @@ const styles = StyleSheet.create({
   summaryText: { flex: 1 },
   summaryLabel: { color: '#F7E5E3', fontSize: 12, fontWeight: '700' },
   summaryCopy: { color: '#FFFFFF', fontSize: 11, marginTop: 1 },
-  addButton: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4, backgroundColor: colors.primary, minHeight: 38, borderRadius: 10, marginBottom: 6 },
+  addButton: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4, backgroundColor: colors.primaryDark, minHeight: 38, borderRadius: 10, marginBottom: 6 },
   addButtonText: { color: '#FFFFFF', fontWeight: '800', fontSize: 14 },
   quickFilterBar: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 6 },
   quickChips: { alignItems: 'center', gap: 5, paddingRight: 2 },
   filterButton: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4, minHeight: 36, borderRadius: 10, borderWidth: 1, borderColor: colors.primary, paddingHorizontal: 9, backgroundColor: colors.surface },
+  filterButtonActive: { backgroundColor: colors.primaryDark, borderColor: colors.primaryDark },
   filterButtonText: { color: colors.primary, fontWeight: '700', fontSize: 12 },
   filterButtonTextActive: { color: '#FFFFFF' },
-  filterCountBadge: { minWidth: 18, height: 18, borderRadius: 9, backgroundColor: colors.primaryDark, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 4 },
-  filterCountText: { color: '#FFFFFF', fontSize: 10, fontWeight: '800' },
+  filterCountBadge: { minWidth: 18, height: 18, borderRadius: 9, backgroundColor: colors.accent, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 4 },
+  filterCountText: { color: colors.primaryDark, fontSize: 10, fontWeight: '800' },
   chip: { backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, borderRadius: 14, paddingVertical: 5, paddingHorizontal: 8 },
-  chipSelected: { backgroundColor: colors.primary, borderColor: colors.primary },
+  chipSelected: { backgroundColor: colors.primaryDark, borderColor: colors.primaryDark },
   chipText: { color: colors.muted, fontSize: 12, fontWeight: '600' },
   chipTextSelected: { color: '#FFFFFF', fontWeight: '700' },
   error: { color: colors.danger, backgroundColor: '#F9E8E6', borderRadius: 8, padding: 9, marginBottom: 8, fontSize: 14 },
   emptyContainer: { alignItems: 'center' },
-  clearButton: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, backgroundColor: colors.primary, borderRadius: 10, minHeight: 44, paddingHorizontal: 14, marginBottom: 16 },
+  clearButton: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, backgroundColor: colors.primaryDark, borderRadius: 10, minHeight: 44, paddingHorizontal: 14, marginBottom: 16 },
   clearButtonText: { color: '#FFFFFF', fontSize: 14, fontWeight: '700' },
   modalBackdrop: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0, 0, 0, 0.5)' },
   modalDismissArea: { flex: 1 },
   filterModal: { backgroundColor: colors.surface, borderTopLeftRadius: 20, borderTopRightRadius: 20, paddingHorizontal: 18, paddingTop: 9, paddingBottom: 22 },
+  filterScroll: { flexShrink: 1 },
+  filterScrollContent: { paddingBottom: 8 },
   modalHandle: { width: 38, height: 4, borderRadius: 2, alignSelf: 'center', backgroundColor: colors.border, marginBottom: 12 },
   modalHeading: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 },
   closeModalButton: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },
@@ -392,6 +405,6 @@ const styles = StyleSheet.create({
   dialogActions: { flexDirection: 'row', justifyContent: 'space-between', gap: 8, marginTop: 14 },
   clearModalButton: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 8 },
   clearModalText: { color: colors.primary, fontSize: 14, fontWeight: '700' },
-  applyDateButton: { minHeight: 42, justifyContent: 'center', alignItems: 'center', backgroundColor: colors.primary, borderRadius: 10, paddingHorizontal: 14 },
+  applyDateButton: { minHeight: 42, justifyContent: 'center', alignItems: 'center', backgroundColor: colors.primaryDark, borderRadius: 10, paddingHorizontal: 14 },
   applyDateText: { color: '#FFFFFF', fontSize: 14, fontWeight: '700' },
 });
