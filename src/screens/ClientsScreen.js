@@ -1,16 +1,21 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { StyleSheet } from 'react-native';
-import { FlatList, Icon as Ionicons, Pressable, SafeAreaView, Text, TextInput, View } from '../components/AdaptiveUI';
+import { FlatList, SafeAreaView, Text, TextInput, View } from '../components/AdaptiveUI';
 import ClientCard from '../components/ClientCard';
 import ClientEditModal from '../components/ClientEditModal';
 import EmptyState from '../components/EmptyState';
 import { useSalon } from '../services/SalonContext';
-import colors from '../theme';
+import colors, { designTokens } from '../theme';
 
-export default function ClientsScreen({ navigation }) {
+export default function ClientsScreen({ navigation, route }) {
   const { clients, preferences, addClient } = useSalon();
   const [query, setQuery] = useState('');
   const [createVisible, setCreateVisible] = useState(false);
+  useEffect(() => {
+    if (route.params?.quickAction !== 'newClient') return;
+    setCreateVisible(true);
+    navigation.setParams({ quickAction: undefined, quickActionId: undefined });
+  }, [navigation, route.params?.quickAction, route.params?.quickActionId]);
   const filteredClients = useMemo(() => clients.filter((client) =>
     `${client.name} ${client.phone || ''} ${client.email || ''}`.toLocaleLowerCase('pt-BR').includes(query.trim().toLocaleLowerCase('pt-BR')),
   ), [clients, query]);
@@ -21,6 +26,7 @@ export default function ClientsScreen({ navigation }) {
         contentContainerStyle={styles.content}
         data={filteredClients}
         keyExtractor={(item) => item.id}
+        showsVerticalScrollIndicator={false}
         ListHeaderComponent={(
           <View>
             <View style={styles.topRow}>
@@ -33,15 +39,6 @@ export default function ClientsScreen({ navigation }) {
                     : `${filteredClients.length} ${filteredClients.length === 1 ? 'cliente' : 'clientes'}`}
                 </Text>
               </View>
-              <Pressable
-                onPress={() => setCreateVisible(true)}
-                style={styles.newClientButton}
-                accessibilityRole="button"
-                accessibilityLabel="Cadastrar novo cliente"
-              >
-                <Ionicons name="add" size={18} color="#FFFFFF" />
-                <Text style={styles.newClientText}>Novo cliente</Text>
-              </Pressable>
             </View>
             <TextInput
               value={query}
@@ -74,12 +71,10 @@ export default function ClientsScreen({ navigation }) {
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.background },
-  content: { paddingHorizontal: 14, paddingTop: 8, paddingBottom: 16, flexGrow: 1 },
-  topRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 },
-  eyebrow: { color: colors.primary, fontSize: 12, fontWeight: '800', letterSpacing: 1, marginBottom: 3 },
-  heading: { color: colors.ink, fontSize: 23, fontWeight: '800', letterSpacing: -0.5 },
-  resultCount: { color: colors.muted, fontSize: 13, marginTop: 1 },
-  newClientButton: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 3, minHeight: 42, borderRadius: 10, backgroundColor: colors.primaryDark, paddingHorizontal: 9 },
-  newClientText: { color: '#FFFFFF', fontSize: 13, fontWeight: '700' },
-  search: { backgroundColor: colors.surface, borderRadius: 11, borderWidth: 1, borderColor: colors.border, paddingHorizontal: 13, paddingVertical: 11, marginBottom: 11, color: colors.ink, fontSize: 15 },
+  content: { paddingHorizontal: designTokens.spacing.md, paddingTop: designTokens.spacing.md, paddingBottom: 112, flexGrow: 1 },
+  topRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: designTokens.spacing.md },
+  eyebrow: { color: colors.primary, fontSize: 11, fontWeight: '800', letterSpacing: 0.9, marginBottom: 3 },
+  heading: { color: colors.ink, fontSize: 25, fontWeight: '800', letterSpacing: -0.5 },
+  resultCount: { color: colors.muted, fontSize: 13, marginTop: 3 },
+  search: { backgroundColor: colors.surface, borderRadius: designTokens.radii.control, borderWidth: 1, borderColor: colors.border, paddingHorizontal: designTokens.spacing.md, paddingVertical: 12, marginBottom: designTokens.spacing.md, color: colors.ink, fontSize: 15, ...designTokens.elevation.card },
 });

@@ -1,7 +1,9 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as FileSystem from 'expo-file-system/legacy';
 import { initialSalonData } from '../data/mockData';
+import { DEFAULT_GROQ_MODEL } from '../data/groqModels';
 import { normalizeClientPhotos } from './clientPhotos';
+import { normalizeSalonData } from './dataNormalization';
 
 const STORAGE_KEY = '@salao-ia:salon-data:v1';
 
@@ -23,8 +25,9 @@ async function normalizeStoredPhotos(photos, clientId) {
 export async function loadSalonData() {
   const stored = await AsyncStorage.getItem(STORAGE_KEY);
   if (!stored) {
-    await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(initialSalonData));
-    return initialSalonData;
+    const initialData = normalizeSalonData(initialSalonData);
+    await saveSalonData(initialData);
+    return initialData;
   }
 
   const parsed = JSON.parse(stored);
@@ -34,38 +37,32 @@ export async function loadSalonData() {
   const savedPreferences = parsed.preferences && typeof parsed.preferences === 'object' && !Array.isArray(parsed.preferences)
     ? parsed.preferences
     : {};
-  let needsCleanup = false;
   const clients = [];
 
   for (const client of parsed.clients) {
     if (!client || typeof client !== 'object' || Array.isArray(client)) {
-      needsCleanup = true;
       continue;
     }
-    const originalPhotos = Array.isArray(client.photos) ? client.photos : [];
-    const photos = await normalizeStoredPhotos(client.photos, client.id);
-    if (!Array.isArray(client.photos)
-      || photos.length !== originalPhotos.length
-      || photos.some((photo, index) => photo !== originalPhotos[index])) {
-      needsCleanup = true;
-    }
-    clients.push({ ...client, photos });
+    const photos = await normalizeStoredPhotos(client.photos, client.id || 'client-migrated');
+    const avatar = typeof client.avatar === 'string' ? client.avatar : '';
+    const birthday = typeof client.birthday === 'string' ? client.birthday : '';
+    clients.push({ ...client, avatar, birthday, photos });
   }
 
-  const normalizedData = {
+  const normalizedData = normalizeSalonData({
     ...parsed,
     clients,
     preferences: {
       salonName: typeof savedPreferences.salonName === 'string' ? savedPreferences.salonName : initialSalonData.preferences.salonName,
       showClientPhone: typeof savedPreferences.showClientPhone === 'boolean' ? savedPreferences.showClientPhone : initialSalonData.preferences.showClientPhone,
-      aiEndpoint: typeof savedPreferences.aiEndpoint === 'string' ? savedPreferences.aiEndpoint : initialSalonData.preferences.aiEndpoint,
+      aiModel: typeof savedPreferences.aiModel === 'string' ? savedPreferences.aiModel : DEFAULT_GROQ_MODEL,
       fontSize: ['standard', 'large', 'extraLarge'].includes(savedPreferences.fontSize) ? savedPreferences.fontSize : initialSalonData.preferences.fontSize,
       highContrast: typeof savedPreferences.highContrast === 'boolean' ? savedPreferences.highContrast : initialSalonData.preferences.highContrast,
       largeTargets: typeof savedPreferences.largeTargets === 'boolean' ? savedPreferences.largeTargets : initialSalonData.preferences.largeTargets,
       theme: ['light', 'soft', 'dark'].includes(savedPreferences.theme) ? savedPreferences.theme : initialSalonData.preferences.theme,
     },
-  };
-  if (needsCleanup) await saveSalonData(normalizedData);
+  });
+  if (JSON.stringify(normalizedData) !== JSON.stringify(parsed)) await saveSalonData(normalizedData);
   return normalizedData;
 }
 

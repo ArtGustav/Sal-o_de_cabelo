@@ -1,7 +1,10 @@
 import React, { useEffect, useState } from 'react';
-import { Modal, Platform, StyleSheet } from 'react-native';
+import { Alert, Modal, Platform, StyleSheet } from 'react-native';
 import { ActivityIndicator, KeyboardAvoidingView, Pressable, SafeAreaView, ScrollView, Text, TextInput, View } from './AdaptiveUI';
+import { formatCurrencyInput, parseCurrencyInput, unformatCurrencyInput } from '../services/currency';
 import colors from '../theme';
+
+const paymentMethods = ['Pix', 'Dinheiro', 'Cartão de crédito', 'Cartão de débito', 'A definir'];
 
 function formatLocalDate(value) {
   const date = value ? new Date(value) : new Date();
@@ -30,6 +33,8 @@ export default function AppointmentFormModal({ visible, appointment, clients, on
   const [clientId, setClientId] = useState('');
   const [service, setService] = useState('');
   const [dateTime, setDateTime] = useState('');
+  const [amount, setAmount] = useState('');
+  const [paymentMethod, setPaymentMethod] = useState('A definir');
   const [notes, setNotes] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -39,6 +44,9 @@ export default function AppointmentFormModal({ visible, appointment, clients, on
     setClientId(appointment?.clientId || clients[0]?.id || '');
     setService(appointment?.service || '');
     setDateTime(formatLocalDate(appointment?.date));
+    const savedAmount = appointment?.amount ?? appointment?.serviceDetails?.amount;
+    setAmount(formatCurrencyInput(savedAmount));
+    setPaymentMethod(appointment?.paymentMethod || appointment?.serviceDetails?.paymentMethod || 'A definir');
     setNotes(appointment?.notes || '');
     setError('');
   }, [visible, appointment, clients]);
@@ -46,6 +54,7 @@ export default function AppointmentFormModal({ visible, appointment, clients, on
   const submit = async () => {
     const client = clients.find((item) => item.id === clientId);
     const date = parseLocalDate(dateTime);
+    const parsedAmount = parseCurrencyInput(amount);
     if (!client) {
       setError('Selecione uma cliente antes de salvar.');
       return;
@@ -58,25 +67,38 @@ export default function AppointmentFormModal({ visible, appointment, clients, on
       setError('Confira a data e o horário. Use DD/MM/AAAA HH:mm.');
       return;
     }
+    if (!parsedAmount.valid) {
+      setError('Informe um valor válido, como 120,00. Deixe em branco se ainda não estiver definido.');
+      return;
+    }
 
     setSaving(true);
     setError('');
     try {
-      await onSave({
+      const result = await onSave({
         clientId: client.id,
         clientName: client.name,
         service: service.trim(),
         date: date.toISOString(),
+        amount: parsedAmount.amount,
+        paymentMethod,
         status: appointment?.status || 'scheduled',
         notes: notes.trim(),
       });
       onClose();
+      if (result?.notificationWarning) {
+        Alert.alert('Agendamento salvo', result.notificationWarning);
+      }
     } catch (saveError) {
       setError(saveError.message || 'Não foi possível salvar o agendamento. Tente novamente.');
     } finally {
       setSaving(false);
     }
   };
+
+  const availablePaymentMethods = paymentMethods.includes(paymentMethod)
+    ? paymentMethods
+    : [paymentMethod, ...paymentMethods];
 
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
@@ -122,6 +144,37 @@ export default function AppointmentFormModal({ visible, appointment, clients, on
                 />
                 <Text style={styles.hint}>Exemplo: 05/12/2026 14:30</Text>
 
+                <Text style={styles.label}>Valor previsto (R$)</Text>
+                <TextInput
+                  value={amount}
+                  onChangeText={setAmount}
+                  onFocus={() => setAmount(unformatCurrencyInput(amount))}
+                  onBlur={() => setAmount(formatCurrencyInput(amount))}
+                  placeholder="Ex.: 120,00"
+                  style={styles.input}
+                  placeholderTextColor={colors.muted}
+                  keyboardType="decimal-pad"
+                  maxLength={18}
+                  accessibilityLabel="Valor previsto do atendimento"
+                />
+                <Text style={styles.hint}>Deixe em branco se o valor ainda não estiver definido.</Text>
+
+                <Text style={styles.label}>Forma de pagamento</Text>
+                <View style={styles.paymentOptions}>
+                  {availablePaymentMethods.map((method) => (
+                    <Pressable
+                      key={method}
+                      onPress={() => setPaymentMethod(method)}
+                      style={[styles.paymentOption, paymentMethod === method && styles.paymentOptionSelected]}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: paymentMethod === method }}
+                      accessibilityLabel={`Forma de pagamento: ${method}`}
+                    >
+                      <Text style={[styles.paymentOptionText, paymentMethod === method && styles.paymentOptionTextSelected]}>{method}</Text>
+                    </Pressable>
+                  ))}
+                </View>
+
                 <Text style={styles.label}>Observações</Text>
                 <TextInput
                   value={notes}
@@ -154,7 +207,7 @@ const styles = StyleSheet.create({
   eyebrow: { color: colors.primary, fontSize: 12, fontWeight: '800', letterSpacing: 1 },
   heading: { color: colors.ink, fontSize: 23, fontWeight: '800', marginTop: 2 },
   closeButton: { width: 42, height: 42, borderRadius: 14, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.soft },
-  closeText: { color: colors.primaryDark, fontSize: 30, lineHeight: 32 },
+  closeText: { color: colors.primary, fontSize: 30, lineHeight: 32 },
   form: { paddingBottom: 14 },
   formScroll: { flexShrink: 1 },
   label: { color: colors.ink, fontSize: 15, fontWeight: '700', marginTop: 13, marginBottom: 7 },
@@ -163,6 +216,11 @@ const styles = StyleSheet.create({
   clientChipSelected: { backgroundColor: colors.primaryDark, borderColor: colors.primaryDark },
   clientChipText: { color: colors.ink, fontSize: 14, fontWeight: '600' },
   clientChipTextSelected: { color: '#FFFFFF' },
+  paymentOptions: { flexDirection: 'row', flexWrap: 'wrap', gap: 7 },
+  paymentOption: { minHeight: 40, justifyContent: 'center', borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface, borderRadius: 18, paddingHorizontal: 11 },
+  paymentOptionSelected: { backgroundColor: colors.primaryDark, borderColor: colors.primaryDark },
+  paymentOptionText: { color: colors.ink, fontSize: 13, fontWeight: '600' },
+  paymentOptionTextSelected: { color: '#FFFFFF' },
   input: { borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface, borderRadius: 12, paddingHorizontal: 13, paddingVertical: 11, color: colors.ink, fontSize: 16 },
   hint: { color: colors.muted, fontSize: 12, marginTop: 5 },
   notesInput: { minHeight: 72 },

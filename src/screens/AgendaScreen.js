@@ -1,11 +1,12 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Alert, Modal, Platform, StyleSheet } from 'react-native';
 import { FlatList, Icon as Ionicons, KeyboardAvoidingView, Pressable, SafeAreaView, ScrollView, Text, TextInput, View } from '../components/AdaptiveUI';
 import AppointmentCard from '../components/AppointmentCard';
 import AppointmentFormModal from '../components/AppointmentFormModal';
 import EmptyState from '../components/EmptyState';
+import ServiceCompletionModal from '../components/ServiceCompletionModal';
 import { useSalon } from '../services/SalonContext';
-import colors from '../theme';
+import colors, { designTokens } from '../theme';
 
 const statusFilters = [
   { label: 'Todos', value: 'all' },
@@ -49,8 +50,8 @@ function parseDateInput(value) {
   return dateKey(parsed);
 }
 
-export default function AgendaScreen({ navigation }) {
-  const { appointments, clients, preferences, addAppointment, updateAppointment, deleteAppointment } = useSalon();
+export default function AgendaScreen({ navigation, route }) {
+  const { appointments, clients, preferences, addAppointment, updateAppointment, completeAppointment, reopenAppointment, deleteAppointment } = useSalon();
   const [status, setStatus] = useState('all');
   const [dateFilter, setDateFilter] = useState('all');
   const [specificDate, setSpecificDate] = useState('');
@@ -60,6 +61,7 @@ export default function AgendaScreen({ navigation }) {
   const [error, setError] = useState('');
   const [formVisible, setFormVisible] = useState(false);
   const [editingAppointment, setEditingAppointment] = useState(null);
+  const [completionAppointment, setCompletionAppointment] = useState(null);
 
   const filteredAppointments = useMemo(() => appointments
     .filter((appointment) => status === 'all' || appointment.status === status)
@@ -103,20 +105,50 @@ export default function AgendaScreen({ navigation }) {
     setDateError('');
   };
 
-  const markCompleted = async (id) => {
+  const saveCompletion = async (details) => {
+    if (!completionAppointment) return;
     try {
       setError('');
-      await updateAppointment(id, { status: 'completed' });
+      return await completeAppointment(completionAppointment.id, details);
     } catch (saveError) {
       setError(saveError.message || 'Não foi possível concluir o agendamento.');
-      Alert.alert('Erro ao salvar', saveError.message || 'Tente novamente.');
+      throw saveError;
     }
+  };
+
+  const confirmReopen = (appointment) => {
+    Alert.alert(
+      'Reabrir atendimento?',
+      `${appointment.clientName} · ${appointment.service} voltará para os agendamentos.`,
+      [
+        { text: 'Manter concluído', style: 'cancel' },
+        {
+          text: 'Reabrir',
+          onPress: async () => {
+            try {
+              setError('');
+              const result = await reopenAppointment(appointment.id);
+              if (result?.notificationWarning) Alert.alert('Atendimento reaberto', result.notificationWarning);
+            } catch (reopenError) {
+              setError(reopenError.message || 'Não foi possível reabrir o atendimento.');
+              Alert.alert('Erro ao salvar', reopenError.message || 'Tente novamente.');
+            }
+          },
+        },
+      ],
+    );
   };
 
   const openNewAppointment = () => {
     setEditingAppointment(null);
     setFormVisible(true);
   };
+
+  useEffect(() => {
+    if (route.params?.quickAction !== 'newAppointment') return;
+    openNewAppointment();
+    navigation.setParams({ quickAction: undefined, quickActionId: undefined });
+  }, [navigation, route.params?.quickAction, route.params?.quickActionId]);
 
   const openEditAppointment = (appointment) => {
     setEditingAppointment(appointment);
@@ -125,10 +157,9 @@ export default function AgendaScreen({ navigation }) {
 
   const saveAppointment = async (values) => {
     if (editingAppointment) {
-      await updateAppointment(editingAppointment.id, values);
-      return;
+      return updateAppointment(editingAppointment.id, values);
     }
-    await addAppointment({ id: `appointment-${Date.now()}`, ...values });
+    return addAppointment({ id: `appointment-${Date.now()}`, ...values });
   };
 
   const confirmDelete = (appointment) => {
@@ -144,7 +175,8 @@ export default function AgendaScreen({ navigation }) {
           onPress: async () => {
             try {
               setError('');
-              await deleteAppointment(appointment.id);
+              const result = await deleteAppointment(appointment.id);
+              if (result?.notificationWarning) Alert.alert('Agendamento excluído', result.notificationWarning);
             } catch (deleteError) {
               setError(deleteError.message || 'Não foi possível excluir o agendamento.');
               Alert.alert('Erro ao salvar', deleteError.message || 'Tente novamente.');
@@ -181,10 +213,15 @@ export default function AgendaScreen({ navigation }) {
                 <Text style={styles.eyebrow} numberOfLines={1}>{preferences.salonName.toLocaleUpperCase('pt-BR')}</Text>
                 <Text style={styles.heading}>Agenda</Text>
               </View>
-              <View style={styles.dateBadge}>
-                <Ionicons name="calendar-outline" size={14} color={colors.primary} />
-                <Text style={styles.dateText}>{new Date().toLocaleDateString('pt-BR', { weekday: 'short', day: '2-digit', month: 'short' })}</Text>
-              </View>
+              <Pressable
+                onPress={() => navigation.navigate('Calendar')}
+                style={styles.dateBadge}
+                accessibilityRole="button"
+                accessibilityLabel="Abrir calendário mensal com dias e eventos"
+              >
+                <Ionicons name="calendar-number-outline" size={16} color={colors.primary} />
+                <Text style={styles.dateText}>Calendário</Text>
+              </Pressable>
             </View>
             <View style={styles.summary}>
               <Text style={styles.summaryNumber}>{filteredAppointments.length}</Text>
@@ -193,10 +230,6 @@ export default function AgendaScreen({ navigation }) {
                 <Text style={styles.summaryCopy}>{appointments.filter((item) => item.status === 'scheduled').length} aguardando</Text>
               </View>
             </View>
-            <Pressable onPress={openNewAppointment} style={styles.addButton} accessibilityRole="button">
-              <Ionicons name="add" size={20} color="#FFFFFF" />
-              <Text style={styles.addButtonText}>Novo agendamento</Text>
-            </Pressable>
             <View style={styles.quickFilterBar}>
               <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.quickChips}>
                 {renderFilterChip(
@@ -243,7 +276,8 @@ export default function AgendaScreen({ navigation }) {
         renderItem={({ item }) => (
           <AppointmentCard
             appointment={item}
-            onComplete={() => markCompleted(item.id)}
+            onComplete={() => setCompletionAppointment(item)}
+            onReopen={() => confirmReopen(item)}
             onEdit={() => openEditAppointment(item)}
             onDelete={() => confirmDelete(item)}
             onPress={() => navigation.navigate('AppointmentDetail', { appointmentId: item.id, appointment: item })}
@@ -351,35 +385,39 @@ export default function AgendaScreen({ navigation }) {
         onClose={() => setFormVisible(false)}
         onSave={saveAppointment}
       />
+      <ServiceCompletionModal
+        visible={Boolean(completionAppointment)}
+        appointment={completionAppointment}
+        onClose={() => setCompletionAppointment(null)}
+        onSave={saveCompletion}
+      />
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.background },
-  content: { paddingHorizontal: 12, paddingTop: 4, paddingBottom: 12, flexGrow: 1 },
-  topRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 5 },
+  content: { paddingHorizontal: designTokens.spacing.md, paddingTop: designTokens.spacing.sm, paddingBottom: 112, flexGrow: 1 },
+  topRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: designTokens.spacing.md },
   titleGroup: { flex: 1 },
-  eyebrow: { color: colors.primary, fontSize: 10, fontWeight: '800', letterSpacing: 0.8, marginBottom: 1 },
-  heading: { color: colors.ink, fontSize: 21, fontWeight: '800', letterSpacing: -0.5, lineHeight: 25 },
-  dateBadge: { flexDirection: 'row', gap: 5, alignItems: 'center', backgroundColor: colors.surface, borderRadius: 10, borderWidth: 1, borderColor: colors.border, paddingVertical: 6, paddingHorizontal: 8 },
-  dateText: { color: colors.ink, fontSize: 11, fontWeight: '600', textTransform: 'capitalize' },
-  summary: { backgroundColor: colors.primaryDark, borderRadius: 11, paddingHorizontal: 11, paddingVertical: 6, flexDirection: 'row', alignItems: 'center', gap: 9, marginBottom: 6 },
+  eyebrow: { color: colors.primary, fontSize: 11, fontWeight: '800', letterSpacing: 0.8, marginBottom: 2 },
+  heading: { color: colors.ink, fontSize: 24, fontWeight: '800', letterSpacing: -0.5, lineHeight: 29 },
+  dateBadge: { flexDirection: 'row', gap: 6, alignItems: 'center', backgroundColor: colors.surface, borderRadius: designTokens.radii.control, borderWidth: 1, borderColor: colors.border, paddingVertical: 9, paddingHorizontal: 11, ...designTokens.elevation.card },
+  dateText: { color: colors.primary, fontSize: 12, fontWeight: '700' },
+  summary: { backgroundColor: colors.primaryDark, borderRadius: designTokens.radii.card, paddingHorizontal: designTokens.spacing.md, paddingVertical: 10, flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: designTokens.spacing.md },
   summaryNumber: { color: colors.accent, fontSize: 20, lineHeight: 24, fontWeight: '800' },
   summaryText: { flex: 1 },
   summaryLabel: { color: '#F7E5E3', fontSize: 12, fontWeight: '700' },
   summaryCopy: { color: '#FFFFFF', fontSize: 11, marginTop: 1 },
-  addButton: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4, backgroundColor: colors.primaryDark, minHeight: 38, borderRadius: 10, marginBottom: 6 },
-  addButtonText: { color: '#FFFFFF', fontWeight: '800', fontSize: 14 },
-  quickFilterBar: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 6 },
-  quickChips: { alignItems: 'center', gap: 5, paddingRight: 2 },
-  filterButton: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4, minHeight: 36, borderRadius: 10, borderWidth: 1, borderColor: colors.primary, paddingHorizontal: 9, backgroundColor: colors.surface },
+  quickFilterBar: { flexDirection: 'row', alignItems: 'center', gap: designTokens.spacing.sm, marginBottom: designTokens.spacing.md },
+  quickChips: { alignItems: 'center', gap: 6, paddingRight: 2 },
+  filterButton: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5, minHeight: 40, borderRadius: designTokens.radii.control, borderWidth: 1, borderColor: colors.primary, paddingHorizontal: 10, backgroundColor: colors.surface },
   filterButtonActive: { backgroundColor: colors.primaryDark, borderColor: colors.primaryDark },
   filterButtonText: { color: colors.primary, fontWeight: '700', fontSize: 12 },
   filterButtonTextActive: { color: '#FFFFFF' },
   filterCountBadge: { minWidth: 18, height: 18, borderRadius: 9, backgroundColor: colors.accent, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 4 },
   filterCountText: { color: colors.primaryDark, fontSize: 10, fontWeight: '800' },
-  chip: { backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, borderRadius: 14, paddingVertical: 5, paddingHorizontal: 8 },
+  chip: { backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, borderRadius: designTokens.radii.pill, paddingVertical: 7, paddingHorizontal: 11 },
   chipSelected: { backgroundColor: colors.primaryDark, borderColor: colors.primaryDark },
   chipText: { color: colors.muted, fontSize: 12, fontWeight: '600' },
   chipTextSelected: { color: '#FFFFFF', fontWeight: '700' },
@@ -389,13 +427,13 @@ const styles = StyleSheet.create({
   clearButtonText: { color: '#FFFFFF', fontSize: 14, fontWeight: '700' },
   modalBackdrop: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0, 0, 0, 0.5)' },
   modalDismissArea: { flex: 1 },
-  filterModal: { backgroundColor: colors.surface, borderTopLeftRadius: 20, borderTopRightRadius: 20, paddingHorizontal: 18, paddingTop: 9, paddingBottom: 22 },
+  filterModal: { backgroundColor: colors.surface, borderTopLeftRadius: designTokens.radii.panel, borderTopRightRadius: designTokens.radii.panel, paddingHorizontal: designTokens.spacing.lg, paddingTop: 12, paddingBottom: 20, ...designTokens.elevation.card },
   filterScroll: { flexShrink: 1 },
   filterScrollContent: { paddingBottom: 8 },
   modalHandle: { width: 38, height: 4, borderRadius: 2, alignSelf: 'center', backgroundColor: colors.border, marginBottom: 12 },
   modalHeading: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 },
   closeModalButton: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },
-  dialogTitle: { color: colors.ink, fontSize: 19, fontWeight: '800' },
+  dialogTitle: { color: colors.ink, fontSize: 20, fontWeight: '800', letterSpacing: -0.2 },
   dialogDescription: { color: colors.muted, fontSize: 13, marginTop: 2 },
   modalSectionTitle: { color: colors.ink, fontSize: 14, fontWeight: '800', marginTop: 10, marginBottom: 6 },
   modalOptionRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 7 },

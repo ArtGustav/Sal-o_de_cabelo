@@ -1,61 +1,144 @@
-import React from 'react';
-import { DefaultTheme, NavigationContainer } from '@react-navigation/native';
+import React, { useEffect, useState } from 'react';
+import { createNavigationContainerRef, DefaultTheme, NavigationContainer } from '@react-navigation/native';
 import { createMaterialTopTabNavigator } from '@react-navigation/material-top-tabs';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
+import * as NavigationBar from 'expo-navigation-bar';
+import * as Notifications from 'expo-notifications';
 import { StatusBar } from 'expo-status-bar';
-import { StyleSheet } from 'react-native';
+import { Platform, StyleSheet } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ActivityIndicator, Icon, Text, View } from './src/components/AdaptiveUI';
+import QuickActionsFab from './src/components/QuickActionsFab';
 import { SalonProvider, useSalon } from './src/services/SalonContext';
 import { useAppearance } from './src/services/AppearanceContext';
-import colors from './src/theme';
+import colors, { designTokens } from './src/theme';
 import AgendaScreen from './src/screens/AgendaScreen';
 import ClientsScreen from './src/screens/ClientsScreen';
 import AssistantScreen from './src/screens/AssistantScreen';
 import ClientDetailScreen from './src/screens/ClientDetailScreen';
 import AppointmentDetailScreen from './src/screens/AppointmentDetailScreen';
 import SettingsScreen from './src/screens/SettingsScreen';
+import HomeScreen from './src/screens/HomeScreen';
+import CalendarScreen from './src/screens/CalendarScreen';
+import FinancialScreen from './src/screens/FinancialScreen';
 
 const Tab = createMaterialTopTabNavigator();
 const Stack = createNativeStackNavigator();
+const navigationRef = createNavigationContainerRef();
+let pendingAppointmentNotification = null;
+let lastHandledNotification = '';
 
-function MainTabs() {
+function openAppointmentFromNotification(response) {
+  const data = response?.notification?.request?.content?.data;
+  const appointmentId = data?.appointmentId;
+  if (typeof appointmentId !== 'string') return;
+  const signature = `${response.notification.request.identifier}:${response.actionIdentifier}`;
+  if (signature === lastHandledNotification) return;
+  lastHandledNotification = signature;
+  const params = {
+    appointmentId,
+    confirmRequested: response.actionIdentifier === 'open-to-confirm',
+  };
+  if (navigationRef.isReady()) {
+    navigationRef.navigate('AppointmentDetail', params);
+  } else {
+    pendingAppointmentNotification = params;
+  }
+  Notifications.clearLastNotificationResponseAsync()
+    .catch((error) => console.warn('Não foi possível limpar a notificação já processada.', error));
+}
+
+function NotificationResponseBridge() {
+  useEffect(() => {
+    if (Platform.OS === 'web') return undefined;
+    Notifications.setNotificationHandler({
+      handleNotification: async () => ({
+        shouldShowBanner: true,
+        shouldShowList: true,
+        shouldPlaySound: true,
+        shouldSetBadge: false,
+      }),
+    });
+    const subscription = Notifications.addNotificationResponseReceivedListener(openAppointmentFromNotification);
+    Notifications.getLastNotificationResponseAsync()
+      .then(openAppointmentFromNotification)
+      .catch((error) => console.warn('Não foi possível ler o toque na notificação anterior.', error));
+    return () => subscription.remove();
+  }, []);
+
+  return null;
+}
+
+function MainTabs({ navigation }) {
   const { colors, fontScale, largeTargets } = useAppearance();
+  const insets = useSafeAreaInsets();
+  const [quickActionsVisible, setQuickActionsVisible] = useState(true);
+  const openQuickAction = (screen, quickAction) => {
+    navigation.navigate('Início', {
+      screen,
+      params: { quickAction, quickActionId: Date.now() },
+    });
+  };
   return (
-    <Tab.Navigator
-      tabBarPosition="bottom"
-      screenOptions={({ route }) => ({
-        headerShown: false,
-        swipeEnabled: true,
-        animationEnabled: true,
-        lazy: true,
-        lazyPreloadDistance: 1,
-        tabBarActiveTintColor: colors.primary,
-        tabBarInactiveTintColor: colors.muted,
-        tabBarStyle: {
-          backgroundColor: colors.surface,
-          borderTopColor: colors.border,
-          borderTopWidth: StyleSheet.hairlineWidth,
-          paddingTop: 4,
-        },
-        tabBarIndicatorStyle: { backgroundColor: 'transparent' },
-        tabBarItemStyle: largeTargets ? { minHeight: 62 } : undefined,
-        tabBarLabelStyle: { fontSize: 12 * fontScale, fontWeight: '700', textTransform: 'none' },
-        tabBarIcon: ({ color, size }) => {
-          const icons = {
-            Agenda: 'calendar-outline',
-            'Clientes & Galeria': 'people-outline',
-            'IA Secretaria': 'sparkles-outline',
-            Configurações: 'settings-outline',
-          };
-          return <Icon name={icons[route.name]} size={size} color={color} />;
-        },
-      })}
-    >
-      <Tab.Screen name="Agenda" component={AgendaScreen} />
-      <Tab.Screen name="Clientes & Galeria" component={ClientsScreen} />
-      <Tab.Screen name="IA Secretaria" component={AssistantScreen} options={{ title: 'IA Secretária' }} />
-      <Tab.Screen name="Configurações" component={SettingsScreen} />
-    </Tab.Navigator>
+    <View style={{ flex: 1 }}>
+      <Tab.Navigator
+        tabBarPosition="bottom"
+        screenOptions={({ route }) => ({
+          headerShown: false,
+          swipeEnabled: true,
+          animationEnabled: true,
+          lazy: true,
+          lazyPreloadDistance: 1,
+          tabBarActiveTintColor: colors.primary,
+          tabBarInactiveTintColor: colors.muted,
+          tabBarStyle: {
+            backgroundColor: colors.surface,
+            borderTopColor: colors.border,
+            borderTopWidth: StyleSheet.hairlineWidth,
+            paddingTop: 4,
+            shadowColor: colors.ink,
+            shadowOffset: { width: 0, height: -4 },
+            shadowOpacity: 0.07,
+            shadowRadius: 12,
+            elevation: 10,
+          },
+          tabBarIndicatorStyle: { backgroundColor: 'transparent' },
+          tabBarItemStyle: largeTargets ? { minHeight: 62 } : undefined,
+          tabBarLabelStyle: { fontSize: 11 * fontScale, fontWeight: '700', textTransform: 'none', letterSpacing: -0.15 },
+          tabBarIcon: ({ color, size }) => {
+            const icons = {
+              'Início': 'home-outline',
+              Agenda: 'calendar-outline',
+              'Clientes & Galeria': 'people-outline',
+              'IA Secretaria': 'sparkles-outline',
+              Configurações: 'settings-outline',
+            };
+            return <Icon name={icons[route.name]} size={size} color={color} />;
+          },
+        })}
+      >
+        <Tab.Screen name="Início" component={HomeScreen} />
+        <Tab.Screen name="Agenda" component={AgendaScreen} />
+        <Tab.Screen name="Clientes & Galeria" component={ClientsScreen} options={{ title: 'Clientes' }} />
+        <Tab.Screen
+          name="IA Secretaria"
+          component={AssistantScreen}
+          options={{ title: 'IA' }}
+          listeners={{
+            focus: () => setQuickActionsVisible(false),
+            blur: () => setQuickActionsVisible(true),
+          }}
+        />
+        <Tab.Screen name="Configurações" component={SettingsScreen} options={{ title: 'Ajustes' }} />
+      </Tab.Navigator>
+      {quickActionsVisible && (
+        <QuickActionsFab
+          bottomOffset={insets.bottom + (largeTargets ? 92 : 78)}
+          onNewAppointment={() => openQuickAction('Agenda', 'newAppointment')}
+          onNewClient={() => openQuickAction('Clientes & Galeria', 'newClient')}
+        />
+      )}
+    </View>
   );
 }
 
@@ -83,6 +166,12 @@ function RootNavigator() {
 
   return (
     <NavigationContainer
+      ref={navigationRef}
+      onReady={() => {
+        if (!pendingAppointmentNotification) return;
+        navigationRef.navigate('AppointmentDetail', pendingAppointmentNotification);
+        pendingAppointmentNotification = null;
+      }}
       theme={{
         ...DefaultTheme,
         dark: preferences.theme === 'dark',
@@ -101,7 +190,9 @@ function RootNavigator() {
         screenOptions={{
           headerStyle: { backgroundColor: colors.background },
           headerTintColor: colors.primary,
-          headerTitleStyle: { color: colors.ink, fontWeight: '700', fontSize: 20 * fontScale },
+          headerTitleStyle: { color: colors.ink, fontWeight: '800', fontSize: 19 * fontScale, letterSpacing: -0.25 },
+          headerShadowVisible: false,
+          headerBackButtonDisplayMode: 'minimal',
           contentStyle: { backgroundColor: colors.background },
           animation: 'slide_from_right',
           gestureEnabled: true,
@@ -118,20 +209,53 @@ function RootNavigator() {
           component={AppointmentDetailScreen}
           options={{ title: 'Detalhes do agendamento' }}
         />
+        <Stack.Screen
+          name="Calendar"
+          component={CalendarScreen}
+          options={{ title: 'Calendário do mês' }}
+        />
+        <Stack.Screen
+          name="Financial"
+          component={FinancialScreen}
+          options={{ title: 'Financeiro' }}
+        />
       </Stack.Navigator>
     </NavigationContainer>
   );
 }
 
 function AppStatusBar() {
-  const { preferences } = useAppearance();
-  return <StatusBar style={preferences.theme === 'dark' ? 'light' : 'dark'} />;
+  const { colors, preferences } = useAppearance();
+  useEffect(() => {
+    if (Platform.OS !== 'android') return undefined;
+    let active = true;
+    const updateNavigationBar = async () => {
+      try {
+        await Promise.all([
+          NavigationBar.setBackgroundColorAsync(colors.background),
+          NavigationBar.setButtonStyleAsync(preferences.theme === 'dark' ? 'light' : 'dark'),
+        ]);
+      } catch (error) {
+        if (active) console.warn('Não foi possível atualizar a barra de navegação do Android.', error);
+      }
+    };
+    updateNavigationBar();
+    return () => { active = false; };
+  }, [colors.background, preferences.theme]);
+
+  return (
+    <StatusBar
+      style={preferences.theme === 'dark' ? 'light' : 'dark'}
+      backgroundColor={colors.background}
+    />
+  );
 }
 
 export default function App() {
   return (
     <SalonProvider>
       <AppStatusBar />
+      <NotificationResponseBridge />
       <RootNavigator />
     </SalonProvider>
   );

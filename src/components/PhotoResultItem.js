@@ -1,9 +1,15 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { StyleSheet } from 'react-native';
-import { Image, Pressable, Text, View } from './AdaptiveUI';
+import { Icon, Image, Pressable, Text, View } from './AdaptiveUI';
 import colors from '../theme';
 
 export default function PhotoResultItem({ photo, variant = 'card', onPress, size }) {
+  const [imageFailed, setImageFailed] = useState(false);
+
+  useEffect(() => {
+    setImageFailed(false);
+  }, [photo.image]);
+
   if (variant === 'grid') {
     return (
       <Pressable
@@ -12,14 +18,33 @@ export default function PhotoResultItem({ photo, variant = 'card', onPress, size
         accessibilityLabel={`Ver sessão: ${photo.title}`}
         style={[styles.gridItem, size ? { width: size, height: size } : null]}
       >
-        <Image source={{ uri: photo.image }} style={styles.gridImage} resizeMode="cover" />
+        {imageFailed ? (
+          <View style={styles.gridFallback}>
+            <Icon name="image-outline" size={25} color={colors.muted} />
+            <Text style={styles.fallbackText} numberOfLines={2}>{photo.title || 'Foto indisponível'}</Text>
+          </View>
+        ) : (
+          <Image
+            source={{ uri: photo.image }}
+            style={styles.gridImage}
+            resizeMode="cover"
+            onError={() => setImageFailed(true)}
+          />
+        )}
       </Pressable>
     );
   }
 
   return (
     <View style={styles.card}>
-      <Image source={{ uri: photo.image }} style={styles.image} />
+      {imageFailed ? (
+        <View style={styles.imageFallback}>
+          <Icon name="image-outline" size={30} color={colors.muted} />
+          <Text style={styles.fallbackText}>Foto indisponível</Text>
+        </View>
+      ) : (
+        <Image source={{ uri: photo.image }} style={styles.image} onError={() => setImageFailed(true)} />
+      )}
       <View style={styles.info}>
         <Text style={styles.title}>{photo.title}</Text>
         <Text style={styles.caption}>{photo.service} · {new Date(photo.date).toLocaleDateString('pt-BR')}</Text>
@@ -29,8 +54,11 @@ export default function PhotoResultItem({ photo, variant = 'card', onPress, size
 }
 
 const styles = StyleSheet.create({
-  gridItem: { width: '32%', aspectRatio: 1, marginBottom: 3, backgroundColor: colors.soft, overflow: 'hidden' },
+  gridItem: { aspectRatio: 1, marginBottom: 3, backgroundColor: colors.soft, overflow: 'hidden' },
   gridImage: { width: '100%', height: '100%' },
+  gridFallback: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 8, backgroundColor: colors.soft },
+  imageFallback: { height: 180, alignItems: 'center', justifyContent: 'center', gap: 7, backgroundColor: colors.soft },
+  fallbackText: { color: colors.muted, fontSize: 12, textAlign: 'center' },
   card: { backgroundColor: colors.surface, borderRadius: 14, overflow: 'hidden', marginBottom: 10, borderWidth: 1, borderColor: colors.border },
   image: { width: '100%', height: 180, backgroundColor: colors.soft },
   info: { padding: 12 },

@@ -1,6 +1,7 @@
 import React, { useRef, useState } from 'react';
 import { Platform, StyleSheet } from 'react-native';
 import { ActivityIndicator, FlatList, Icon as Ionicons, KeyboardAvoidingView, Pressable, SafeAreaView, ScrollView, Text, TextInput, View } from '../components/AdaptiveUI';
+import AssistantTable from '../components/AssistantTable';
 import EmptyState from '../components/EmptyState';
 import { sendAssistantMessage } from '../services/aiAssistant';
 import { useSalon } from '../services/SalonContext';
@@ -11,6 +12,8 @@ const quickCommands = [
   { label: 'Consultar', icon: 'search-outline', prompt: 'Quais são os próximos agendamentos?' },
   { label: 'Editar', icon: 'create-outline', prompt: 'Quero editar um agendamento: ' },
   { label: 'Cancelar', icon: 'close-circle-outline', prompt: 'Quero cancelar um agendamento: ' },
+  { label: 'Pagamentos', icon: 'cash-outline', prompt: 'Mostre os pagamentos recentes em uma tabela com cliente, serviço, valor e forma de pagamento.' },
+  { label: 'Horários', icon: 'time-outline', prompt: 'Resuma em uma tabela os próximos agendamentos por dia e horário.' },
 ];
 
 function applyAction(action, salon, methods) {
@@ -33,7 +36,9 @@ function applyAction(action, salon, methods) {
       date: date.toISOString(),
       status: 'scheduled',
       notes: typeof action.notes === 'string' ? action.notes : '',
-    }).then(() => 'Agendamento criado e salvo no aparelho.');
+    }).then((result) => result?.notificationWarning
+      ? `Agendamento criado. ${result.notificationWarning}`
+      : 'Agendamento criado e salvo no aparelho.');
   }
 
   if (action.type === 'UPDATE_APPOINTMENT') {
@@ -46,7 +51,9 @@ function applyAction(action, salon, methods) {
     if (typeof action.date === 'string' && !Number.isNaN(new Date(action.date).getTime())) changes.date = new Date(action.date).toISOString();
     if (action.status === 'scheduled' || action.status === 'completed') changes.status = action.status;
     if (!Object.keys(changes).length) throw new Error('A IA não informou alterações válidas para o agendamento.');
-    return methods.updateAppointment(id, changes).then(() => 'Agendamento atualizado e salvo no aparelho.');
+    return methods.updateAppointment(id, changes).then((result) => result?.notificationWarning
+      ? `Agendamento atualizado. ${result.notificationWarning}`
+      : 'Agendamento atualizado e salvo no aparelho.');
   }
 
   if (action.type === 'DELETE_APPOINTMENT') {
@@ -54,7 +61,9 @@ function applyAction(action, salon, methods) {
     if (typeof id !== 'string' || !salon.appointments.some((item) => item.id === id)) {
       throw new Error('Não encontrei o agendamento que a IA tentou excluir.');
     }
-    return methods.deleteAppointment(id).then(() => 'Agendamento excluído do aparelho.');
+    return methods.deleteAppointment(id).then((result) => result?.notificationWarning
+      ? `Agendamento excluído. ${result.notificationWarning}`
+      : 'Agendamento excluído do aparelho.');
   }
 
   throw new Error('A IA retornou uma ação que ainda não é suportada.');
@@ -79,9 +88,27 @@ export default function AssistantScreen() {
 
     try {
       const result = await sendAssistantMessage(message, {
+        salonName: salon.preferences.salonName,
+        currentDate: new Date().toLocaleString('pt-BR'),
         clients: salon.clients.map(({ id, name }) => ({ id, name })),
-        appointments: salon.appointments.map(({ id, clientId, clientName, service, date, status }) => ({ id, clientId, clientName, service, date, status })),
-      }, salon.preferences.aiEndpoint);
+        appointments: salon.appointments.slice(-100).map(({
+          id, clientId, clientName, service, date, status, clientConfirmed, serviceId, serviceDetails,
+        }) => ({
+          id, clientId, clientName, service, date, status, serviceId,
+          serviceDetails: serviceDetails || null,
+          clientConfirmed: Boolean(clientConfirmed),
+        })),
+        services: salon.services.slice(-100).map(({
+          id, appointmentId, clientId, clientName, name, status, completedAt,
+          amount, amountPaid, paymentMethod, durationMinutes, notes,
+        }) => ({
+          id, appointmentId: appointmentId || null, clientId, clientName, name, status,
+          completedAt, amount, amountPaid, paymentMethod, durationMinutes, notes,
+        })),
+      }, {
+        model: salon.preferences.aiModel,
+        history: messages.slice(-10).map(({ role, text }) => ({ role, content: text })),
+      });
       let actionNote = '';
       if (result.action) {
         actionNote = await applyAction(result.action, salon, {
@@ -95,6 +122,7 @@ export default function AssistantScreen() {
         text: result.reply,
         role: 'assistant',
         actionSummary: actionNote,
+        table: result.table,
       }]);
     } catch (requestError) {
       setError(requestError.message || 'Não foi possível enviar a mensagem.');
@@ -120,7 +148,7 @@ export default function AssistantScreen() {
                 <View style={styles.icon}><Ionicons name="sparkles" size={17} color={colors.primary} /></View>
                 <View style={styles.introText}>
                   <Text style={styles.heading}>IA Secretária</Text>
-                  <Text style={styles.subtitle}>Comandos para a sua agenda</Text>
+                  <Text style={styles.subtitle}>Agenda, serviços e perguntas de acompanhamento</Text>
                 </View>
               </View>
               <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.quickCommands}>
@@ -142,10 +170,11 @@ export default function AssistantScreen() {
               </ScrollView>
             </View>
           )}
-          ListEmptyComponent={<EmptyState compact title="Como posso ajudar?" message={'Ex.: “Agendar Maria amanhã às 14h para escova”. Configure o endpoint em Configurações.'} />}
+          ListEmptyComponent={<EmptyState compact title="Como posso ajudar?" message={'Ex.: “Agendar Maria amanhã às 14h para escova”. Configure a GROQ_API_KEY ou um endpoint em Configurações.'} />}
           renderItem={({ item }) => (
             <View style={[styles.bubble, item.role === 'user' ? styles.userBubble : styles.assistantBubble]}>
               <Text style={[styles.message, item.role === 'user' && styles.userMessage]}>{item.text}</Text>
+              {item.role === 'assistant' && <AssistantTable table={item.table} />}
               {!!item.actionSummary && (
                 <View style={styles.actionSummary}>
                   <Ionicons name="checkmark-circle" size={17} color={colors.success} />
@@ -201,7 +230,7 @@ const styles = StyleSheet.create({
   safeArea: { flex: 1, backgroundColor: colors.background },
   screen: { flex: 1, backgroundColor: colors.background },
   list: { flex: 1 },
-  listContent: { flexGrow: 1, paddingHorizontal: 13, paddingTop: 7, paddingBottom: 7 },
+  listContent: { flexGrow: 1, paddingHorizontal: 13, paddingTop: 7, paddingBottom: 16 },
   header: { marginBottom: 5 },
   intro: { flexDirection: 'row', alignItems: 'center', marginBottom: 7 },
   icon: { width: 34, height: 34, backgroundColor: colors.soft, borderRadius: 12, alignItems: 'center', justifyContent: 'center', marginRight: 9 },

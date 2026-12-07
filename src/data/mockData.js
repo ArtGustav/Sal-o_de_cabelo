@@ -1,3 +1,5 @@
+import { DEFAULT_GROQ_MODEL } from './groqModels';
+
 const dayAt = (offset, hour, minute = 0) => {
   const date = new Date();
   date.setDate(date.getDate() + offset);
@@ -12,6 +14,7 @@ export const initialClients = [
     phone: '(11) 99999-1234',
     email: 'maria@email.com',
     avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=240&h=240&fit=crop&crop=faces',
+    birthday: '',
     notes: 'Prefere produtos sem perfume.',
     photos: [
       { id: 'photo-1', title: 'Morena iluminada', date: dayAt(-25, 12), service: 'Coloração', image: 'https://images.unsplash.com/photo-1560869713-7d0a29430803?w=900&h=700&fit=crop' },
@@ -24,6 +27,7 @@ export const initialClients = [
     phone: '(11) 98888-5678',
     email: 'ana@email.com',
     avatar: 'https://images.unsplash.com/photo-1531123897727-8f129e1688ce?w=240&h=240&fit=crop&crop=faces',
+    birthday: '',
     notes: 'Cabelo cacheado; usar difusor.',
     photos: [
       { id: 'photo-3', title: 'Finalização de cachos', date: dayAt(-12, 12), service: 'Escova e finalização', image: 'https://images.unsplash.com/photo-1524250502761-1ac6f2e30d43?w=900&h=700&fit=crop' },
@@ -35,6 +39,7 @@ export const initialClients = [
     phone: '(11) 97777-9012',
     email: 'juliana@email.com',
     avatar: 'https://images.unsplash.com/photo-1529626455594-4ff0802cfb7e?w=240&h=240&fit=crop&crop=faces',
+    birthday: '',
     notes: '',
     photos: [],
   },
@@ -48,7 +53,7 @@ export const initialAppointments = [
 ];
 
 export const initialServices = [
-  { id: 'service-1', appointmentId: 'appointment-4', clientId: 'client-1', clientName: 'Maria Oliveira', name: 'Corte', completedAt: dayAt(-1, 12) },
+  { id: 'service-1', appointmentId: 'appointment-4', clientId: 'client-1', clientName: 'Maria Oliveira', name: 'Corte', completedAt: dayAt(-1, 12), notes: '', durationMinutes: null, amountPaid: null, paymentMethod: '' },
 ];
 
 export const initialSalonData = {
@@ -58,7 +63,7 @@ export const initialSalonData = {
   preferences: {
     salonName: 'Meu Salão',
     showClientPhone: true,
-    aiEndpoint: process.env.EXPO_PUBLIC_AI_API_URL || '',
+    aiModel: DEFAULT_GROQ_MODEL,
     fontSize: 'standard',
     highContrast: false,
     largeTargets: false,

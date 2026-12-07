@@ -3,7 +3,7 @@ export const palettes = {
     background: '#F6F1EF',
     surface: '#FFFFFF',
     ink: '#2C2023',
-    muted: '#786A6D',
+    muted: '#66585C',
     primary: '#9B4452',
     primaryDark: '#682D39',
     accent: '#E8B36E',
@@ -16,7 +16,7 @@ export const palettes = {
     background: '#F2ECE5',
     surface: '#FFFAF5',
     ink: '#382B29',
-    muted: '#6E5D58',
+    muted: '#62534E',
     primary: '#805742',
     primaryDark: '#50372D',
     accent: '#D5A65F',
@@ -29,7 +29,7 @@ export const palettes = {
     background: '#171417',
     surface: '#252126',
     ink: '#FFF7F5',
-    muted: '#D1C2C5',
+    muted: '#D8CDD0',
     primary: '#E49AA5',
     primaryDark: '#592E38',
     accent: '#F0C274',
@@ -37,6 +37,27 @@ export const palettes = {
     border: '#51434A',
     success: '#91D6A3',
     danger: '#FFAAA2',
+  },
+};
+
+export const designTokens = {
+  spacing: { xs: 4, sm: 8, md: 12, lg: 16, xl: 24 },
+  radii: { control: 10, card: 16, panel: 20, pill: 999 },
+  elevation: {
+    card: {
+      shadowColor: '#25171D',
+      shadowOffset: { width: 0, height: 5 },
+      shadowOpacity: 0.08,
+      shadowRadius: 12,
+      elevation: 3,
+    },
+    floating: {
+      shadowColor: '#25171D',
+      shadowOffset: { width: 0, height: 7 },
+      shadowOpacity: 0.2,
+      shadowRadius: 12,
+      elevation: 7,
+    },
   },
 };
 

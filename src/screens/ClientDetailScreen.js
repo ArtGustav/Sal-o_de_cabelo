@@ -1,13 +1,16 @@
-import React, { useMemo, useState } from 'react';
-import { Modal, Platform, StyleSheet, useWindowDimensions } from 'react-native';
-import { ActivityIndicator, FlatList, Icon as Ionicons, Image, KeyboardAvoidingView, Pressable, SafeAreaView, ScrollView, Text, TextInput, View } from '../components/AdaptiveUI';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Alert, Modal, Platform, Share, StyleSheet, useWindowDimensions } from 'react-native';
+import { ActivityIndicator, FlatList, Icon as Ionicons, Image, KeyboardAvoidingView, Pressable, SafeAreaView, ScrollView, Text, View } from '../components/AdaptiveUI';
 import ClientEditModal from '../components/ClientEditModal';
+import ClientServiceModal from '../components/ClientServiceModal';
 import EmptyState from '../components/EmptyState';
 import PhotoResultItem from '../components/PhotoResultItem';
+import StatusBadge from '../components/StatusBadge';
 import { useSalon } from '../services/SalonContext';
 import { normalizeClientPhotos } from '../services/clientPhotos';
-import { pickClientPhoto } from '../services/photoPicker';
-import colors from '../theme';
+import { formatCurrency } from '../services/currency';
+import { pickClientAvatar, pickClientPhoto, savePhotoToDevice, sharePhotoFile } from '../services/photoPicker';
+import colors, { designTokens } from '../theme';
 
 function Metric({ value, label }) {
   return (
@@ -18,20 +21,62 @@ function Metric({ value, label }) {
   );
 }
 
-function ServiceRow({ service }) {
+function formatBirthday(value) {
+  const match = String(value || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  return match ? `${match[3]}/${match[2]}/${match[1]}` : value;
+}
+
+function ServiceRow({ entry, onOpen, onEdit, onReopen, onDelete, busy }) {
+  const date = new Date(entry.date);
+  const details = [
+    entry.amount != null ? `Valor ${formatCurrency(entry.amount)}` : '',
+    entry.amountPaid != null ? `Pago ${formatCurrency(entry.amountPaid)}` : '',
+    entry.durationMinutes ? `${entry.durationMinutes} min` : '',
+    entry.paymentMethod || '',
+  ].filter(Boolean).join(' · ');
   return (
     <View style={styles.serviceRow}>
-      <View style={styles.serviceIcon}><Ionicons name="checkmark" size={16} color={colors.primary} /></View>
-      <View style={styles.serviceInfo}>
-        <Text style={styles.serviceName}>{service.name}</Text>
-        <Text style={styles.serviceDate}>{new Date(service.completedAt).toLocaleDateString('pt-BR')}</Text>
+      <Pressable onPress={onOpen} style={styles.serviceMain} accessibilityRole="button">
+        <View style={styles.serviceTopRow}>
+          <Text style={styles.serviceName} numberOfLines={1}>{entry.name}</Text>
+          <StatusBadge status={entry.status} />
+        </View>
+        <Text style={styles.serviceDate}>
+          {Number.isFinite(date.getTime())
+            ? `${date.toLocaleDateString('pt-BR')} · ${date.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}`
+            : 'Data não informada'}
+        </Text>
+        {!!details && <Text style={styles.serviceDetails}>{details}</Text>}
+        {!!entry.notes && <Text style={styles.serviceNotes}>{entry.notes}</Text>}
+      </Pressable>
+      <View style={styles.serviceActions}>
+        <Pressable onPress={onEdit} disabled={busy} style={styles.serviceActionButton} accessibilityRole="button">
+          <Ionicons name="create-outline" size={17} color={colors.primary} />
+          <Text style={styles.serviceActionText}>Editar</Text>
+        </Pressable>
+        {entry.appointmentId && entry.status === 'completed' && (
+          <Pressable onPress={onReopen} disabled={busy} style={styles.serviceActionButton} accessibilityRole="button">
+            {busy ? <ActivityIndicator size="small" color={colors.primary} /> : <Ionicons name="arrow-undo-outline" size={17} color={colors.primary} />}
+            <Text style={styles.serviceActionText}>Reverter</Text>
+          </Pressable>
+        )}
+        {!entry.appointmentId && (
+          <Pressable onPress={onDelete} disabled={busy} style={styles.serviceActionButton} accessibilityRole="button">
+            <Ionicons name="trash-outline" size={17} color={colors.danger} />
+            <Text style={styles.serviceDeleteText}>Excluir</Text>
+          </Pressable>
+        )}
       </View>
     </View>
   );
 }
 
-export default function ClientDetailScreen({ route }) {
-  const { clients, services, preferences, addClientPhoto, deleteClientPhoto, updateClientPhotoService, updateClient } = useSalon();
+export default function ClientDetailScreen({ route, navigation }) {
+  const {
+    clients, appointments, services, preferences, addClientPhoto, deleteClientPhoto,
+    updateClientPhotoService, updateClient, addClientService, updateClientService,
+    deleteClientService, reopenAppointment,
+  } = useSalon();
   const [activeTab, setActiveTab] = useState('results');
   const [selectedPhotoIndex, setSelectedPhotoIndex] = useState(null);
   const [editVisible, setEditVisible] = useState(false);
@@ -39,14 +84,22 @@ export default function ClientDetailScreen({ route }) {
   const [photoError, setPhotoError] = useState('');
   const [photoAction, setPhotoAction] = useState(null);
   const [photoActionError, setPhotoActionError] = useState('');
+  const [photoMenuVisible, setPhotoMenuVisible] = useState(false);
   const [deleteConfirmVisible, setDeleteConfirmVisible] = useState(false);
   const [editingService, setEditingService] = useState(false);
   const [serviceDraft, setServiceDraft] = useState('');
+  const [photoLoadError, setPhotoLoadError] = useState(false);
+  const [avatarSource, setAvatarSource] = useState(null);
+  const [avatarError, setAvatarError] = useState('');
+  const [serviceFormVisible, setServiceFormVisible] = useState(false);
+  const [serviceToEdit, setServiceToEdit] = useState(null);
+  const [serviceAction, setServiceAction] = useState('');
+  const [serviceError, setServiceError] = useState('');
   const { height: windowHeight, width: windowWidth } = useWindowDimensions();
   const client = clients.find((item) => item.id === route.params?.clientId)
     || route.params?.client;
   const carouselHeight = Math.min(420, Math.max(220, windowHeight * 0.42));
-  const photoSize = (windowWidth - 28 - 6) / 3;
+  const photoSize = Math.floor((windowWidth - 28 - 6) / 3);
   const photos = normalizeClientPhotos(client?.photos, client?.id)
     .sort((a, b) => {
       const firstDate = Date.parse(b.date);
@@ -58,9 +111,57 @@ export default function ClientDetailScreen({ route }) {
     photoRows.push(photos.slice(index, index + 3));
   }
   const selectedPhoto = selectedPhotoIndex === null ? null : photos[selectedPhotoIndex];
-  const clientServices = useMemo(() => services
-    .filter((item) => item.clientId === client?.id)
-    .sort((a, b) => new Date(b.completedAt) - new Date(a.completedAt)), [services, client?.id]);
+  useEffect(() => {
+    setPhotoLoadError(false);
+  }, [selectedPhoto?.id, selectedPhoto?.image]);
+
+  const clientServiceEntries = useMemo(() => {
+    const recordsByAppointment = new Map(services
+      .filter((item) => item.appointmentId)
+      .map((item) => [item.appointmentId, item]));
+    const appointmentEntries = appointments
+      .filter((item) => item.clientId === client?.id)
+      .map((appointment) => {
+        const record = recordsByAppointment.get(appointment.id);
+        const details = record || appointment.serviceDetails || {};
+        return {
+          key: `appointment-${appointment.id}`,
+          appointmentId: appointment.id,
+          record,
+          status: appointment.status,
+          name: appointment.service,
+          date: appointment.status === 'completed'
+            ? record?.completedAt || appointment.date
+            : appointment.date,
+          amount: details.amount ?? appointment.amount ?? null,
+          amountPaid: details.amountPaid ?? null,
+          durationMinutes: details.durationMinutes ?? null,
+          paymentMethod: details.paymentMethod || appointment.paymentMethod || '',
+          notes: details.notes || appointment.notes || '',
+        };
+      });
+    const standaloneEntries = services
+      .filter((item) => item.clientId === client?.id && !item.appointmentId)
+      .map((service) => ({
+        key: `service-${service.id}`,
+        serviceId: service.id,
+        record: service,
+        status: service.status || 'completed',
+        name: service.name,
+        date: service.completedAt,
+        amount: service.amount ?? null,
+        amountPaid: service.amountPaid ?? null,
+        durationMinutes: service.durationMinutes ?? null,
+        paymentMethod: service.paymentMethod || '',
+        notes: service.notes || '',
+      }));
+    return [...appointmentEntries, ...standaloneEntries]
+      .sort((a, b) => {
+        const first = Date.parse(b.date);
+        const second = Date.parse(a.date);
+        return (Number.isFinite(first) ? first : 0) - (Number.isFinite(second) ? second : 0);
+      });
+  }, [appointments, services, client?.id]);
 
   const addPhoto = async (source) => {
     setPhotoSource(source);
@@ -78,26 +179,66 @@ export default function ClientDetailScreen({ route }) {
     }
   };
 
+  const changeAvatar = async (source) => {
+    setAvatarSource(source);
+    setAvatarError('');
+    try {
+      const avatar = await pickClientAvatar(source);
+      if (avatar) await updateClient(client.id, { avatar });
+    } catch (error) {
+      setAvatarError(error.message || 'Não foi possível atualizar a foto de perfil.');
+    } finally {
+      setAvatarSource(null);
+    }
+  };
+
+  const chooseAvatarSource = () => {
+    Alert.alert('Foto de perfil', 'Escolha de onde selecionar a foto.', [
+      { text: 'Câmera', onPress: () => changeAvatar('camera') },
+      { text: 'Galeria', onPress: () => changeAvatar('gallery') },
+      { text: 'Cancelar', style: 'cancel' },
+    ]);
+  };
+
   const closePhotoViewer = () => {
     if (photoAction) return;
     setSelectedPhotoIndex(null);
     setDeleteConfirmVisible(false);
     setEditingService(false);
+    setPhotoMenuVisible(false);
     setPhotoActionError('');
+  };
+
+  const performPhotoAction = async (action) => {
+    if (!selectedPhoto) return;
+    setPhotoMenuVisible(false);
+    setPhotoAction(action);
+    setPhotoActionError('');
+    try {
+      if (action === 'save') {
+        await savePhotoToDevice(selectedPhoto.image);
+        Alert.alert('Foto salva', 'A foto foi salva na galeria do aparelho.');
+      } else if (action === 'share') {
+        await sharePhotoFile(selectedPhoto.image);
+      } else {
+        await Share.share({
+          message: `Resultado de ${client.name}: ${selectedPhoto.service || selectedPhoto.title}${preferences.salonName ? ` · ${preferences.salonName}` : ''}`,
+          title: 'Compartilhar legenda',
+        });
+      }
+    } catch (error) {
+      setPhotoActionError(error.message || 'Não foi possível realizar esta ação com a foto.');
+    } finally {
+      setPhotoAction(null);
+    }
   };
 
   const savePhotoService = async () => {
     if (!selectedPhoto) return;
-    const serviceName = serviceDraft.trim();
-    if (!serviceName) {
-      setPhotoActionError('Informe o serviço associado à foto.');
-      return;
-    }
-
     setPhotoAction('service');
     setPhotoActionError('');
     try {
-      await updateClientPhotoService(client.id, selectedPhoto.id, serviceName);
+      await updateClientPhotoService(client.id, selectedPhoto.id, serviceDraft || null);
       setEditingService(false);
     } catch (error) {
       setPhotoActionError(error.message || 'Não foi possível salvar o serviço da foto.');
@@ -123,12 +264,81 @@ export default function ClientDetailScreen({ route }) {
     }
   };
 
+  const openServiceDetails = (entry) => {
+    if (entry.appointmentId) {
+      navigation.navigate('AppointmentDetail', { appointmentId: entry.appointmentId });
+      return;
+    }
+    setServiceToEdit(entry.record);
+    setServiceFormVisible(true);
+  };
+
+  const editServiceEntry = (entry) => {
+    if (entry.appointmentId && entry.status !== 'completed') {
+      navigation.navigate('AppointmentDetail', { appointmentId: entry.appointmentId });
+      return;
+    }
+    setServiceToEdit(entry.record);
+    setServiceFormVisible(true);
+  };
+
+  const saveClientService = (details) => (
+    serviceToEdit
+      ? updateClientService(serviceToEdit.id, details)
+      : addClientService(client.id, details)
+  );
+
+  const revertServiceEntry = (entry) => {
+    Alert.alert('Reverter atendimento?', 'O atendimento voltará para Agendado e deixará de contar como serviço concluído no financeiro.', [
+      { text: 'Cancelar', style: 'cancel' },
+      {
+        text: 'Reverter',
+        onPress: async () => {
+          setServiceAction(entry.key);
+          setServiceError('');
+          try {
+            await reopenAppointment(entry.appointmentId);
+          } catch (error) {
+            setServiceError(error.message || 'Não foi possível reverter o atendimento.');
+          } finally {
+            setServiceAction('');
+          }
+        },
+      },
+    ]);
+  };
+
+  const confirmDeleteService = (entry) => {
+    Alert.alert('Excluir serviço?', 'O registro será removido do histórico e do financeiro. Fotos vinculadas ficarão sem serviço associado.', [
+      { text: 'Cancelar', style: 'cancel' },
+      {
+        text: 'Excluir',
+        style: 'destructive',
+        onPress: async () => {
+          setServiceAction(entry.key);
+          setServiceError('');
+          try {
+            await deleteClientService(entry.record.id);
+          } catch (error) {
+            setServiceError(error.message || 'Não foi possível excluir o serviço.');
+          } finally {
+            setServiceAction('');
+          }
+        },
+      },
+    ]);
+  };
+
   if (!client) {
     return <EmptyState title="Cliente não encontrada" message="Volte à lista e selecione uma cliente." />;
   }
 
-  const items = activeTab === 'results' ? photoRows : clientServices;
+  const clientServiceRecords = services
+    .filter((service) => service.clientId === client.id)
+    .sort((a, b) => Date.parse(b.completedAt) - Date.parse(a.completedAt));
+  const items = activeTab === 'results' ? photoRows : clientServiceEntries;
   const movePhoto = (direction) => {
+    setPhotoMenuVisible(false);
     setSelectedPhotoIndex((current) => current === null || photos.length < 2 || editingService || photoAction
       ? current
       : (current + direction + photos.length) % photos.length);
@@ -140,24 +350,43 @@ export default function ClientDetailScreen({ route }) {
         key={activeTab}
         style={styles.screen}
         contentContainerStyle={styles.content}
+        showsVerticalScrollIndicator={false}
         data={items}
-        keyExtractor={(item) => activeTab === 'results' ? item[0].id : item.id}
+        keyExtractor={(item) => activeTab === 'results' ? item[0].id : item.key}
         ListHeaderComponent={(
           <View>
             <View style={styles.profile}>
               <View style={styles.profileTop}>
-                {client.avatar
-                  ? <Image source={{ uri: client.avatar }} style={styles.avatar} />
-                  : <View style={[styles.avatar, styles.avatarFallback]}><Text style={styles.initial}>{client.name[0]}</Text></View>}
+                <Pressable
+                  onPress={chooseAvatarSource}
+                  disabled={Boolean(avatarSource)}
+                  style={styles.avatarButton}
+                  accessibilityRole="button"
+                  accessibilityLabel="Alterar foto de perfil"
+                >
+                  {client.avatar
+                    ? <Image source={{ uri: client.avatar }} style={styles.avatar} />
+                    : <View style={[styles.avatar, styles.avatarFallback]}><Text style={styles.initial}>{client.name[0]}</Text></View>}
+                  <View style={styles.avatarCamera}>
+                    {avatarSource
+                      ? <ActivityIndicator color="#FFFFFF" />
+                      : <Ionicons name="camera" size={14} color="#FFFFFF" />}
+                  </View>
+                </Pressable>
                 <View style={styles.metrics}>
                   <Metric value={photos.length} label="Resultados" />
-                  <Metric value={clientServices.length} label="Serviços" />
+                  <Metric
+                    value={clientServiceEntries.filter((entry) => entry.status === 'completed').length}
+                    label="Serviços"
+                  />
                 </View>
               </View>
               <Text style={styles.name}>{client.name}</Text>
               {!!client.notes && <Text style={styles.bio}>{client.notes}</Text>}
+              {!!client.birthday && <Text style={styles.contact}>Aniversário: {formatBirthday(client.birthday)}</Text>}
               {preferences.showClientPhone && !!client.phone && <Text style={styles.contact}>{client.phone}</Text>}
               {!!client.email && <Text style={styles.contact}>{client.email}</Text>}
+              {!!avatarError && <Text accessibilityRole="alert" style={styles.photoError}>{avatarError}</Text>}
               <Pressable onPress={() => setEditVisible(true)} style={styles.editClientButton} accessibilityRole="button">
                 <Ionicons name="create-outline" size={18} color={colors.primary} />
                 <Text style={styles.editClientText}>Editar dados e observações</Text>
@@ -179,6 +408,23 @@ export default function ClientDetailScreen({ route }) {
                 <Text style={[styles.segmentText, activeTab === 'services' && styles.segmentTextSelected]}>Serviços</Text>
               </Pressable>
             </View>
+            {activeTab === 'services' && (
+              <>
+                <Pressable
+                  onPress={() => {
+                    setServiceToEdit(null);
+                    setServiceError('');
+                    setServiceFormVisible(true);
+                  }}
+                  style={styles.addServiceButton}
+                  accessibilityRole="button"
+                >
+                  <Ionicons name="add" size={19} color="#FFFFFF" />
+                  <Text style={styles.addServiceText}>Adicionar serviço</Text>
+                </Pressable>
+                {!!serviceError && <Text accessibilityRole="alert" style={styles.photoError}>{serviceError}</Text>}
+              </>
+            )}
             {activeTab === 'results' && (
               <View style={styles.photoControls}>
                 <View style={styles.photoButtons}>
@@ -231,12 +477,21 @@ export default function ClientDetailScreen({ route }) {
               ))}
             </View>
           )
-          : <ServiceRow service={item} />}
+          : (
+            <ServiceRow
+              entry={item}
+              onOpen={() => openServiceDetails(item)}
+              onEdit={() => editServiceEntry(item)}
+              onReopen={() => revertServiceEntry(item)}
+              onDelete={() => confirmDeleteService(item)}
+              busy={serviceAction === item.key}
+            />
+          )}
         ListEmptyComponent={(
           <EmptyState
             compact
             title={activeTab === 'results' ? 'Ainda sem resultados' : 'Ainda sem serviços'}
-            message={activeTab === 'results' ? 'As fotos das sessões aparecerão aqui.' : 'Os atendimentos concluídos aparecerão aqui.'}
+            message={activeTab === 'results' ? 'As fotos das sessões aparecerão aqui.' : 'Agendamentos e serviços vinculados à cliente aparecerão aqui.'}
           />
         )}
       />
@@ -253,15 +508,69 @@ export default function ClientDetailScreen({ route }) {
               behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
             >
             <ScrollView contentContainerStyle={styles.modalScrollContent} keyboardShouldPersistTaps="handled">
-              <Pressable
-                onPress={closePhotoViewer}
-                disabled={Boolean(photoAction)}
-                style={styles.closeButton}
-                accessibilityRole="button"
-                accessibilityLabel="Fechar visualização da foto"
-              >
-                <Ionicons name="close" size={22} color="#FFFFFF" />
-              </Pressable>
+              <View style={styles.photoToolbar}>
+                <Pressable
+                  onPress={closePhotoViewer}
+                  disabled={Boolean(photoAction)}
+                  style={styles.toolbarButton}
+                  accessibilityRole="button"
+                  accessibilityLabel="Fechar visualização da foto"
+                >
+                  <Ionicons name="close" size={22} color="#FFFFFF" />
+                </Pressable>
+                {!!selectedPhoto && (
+                  <Pressable
+                    onPress={() => setPhotoMenuVisible((visible) => !visible)}
+                    disabled={Boolean(photoAction) || editingService || deleteConfirmVisible}
+                    style={styles.toolbarButton}
+                    accessibilityRole="button"
+                    accessibilityLabel="Mais opções para esta foto"
+                  >
+                    <Ionicons name="ellipsis-horizontal" size={23} color="#FFFFFF" />
+                  </Pressable>
+                )}
+              </View>
+              {photoMenuVisible && selectedPhoto && !deleteConfirmVisible && (
+                <View style={styles.photoMenu}>
+                  <Pressable onPress={() => performPhotoAction('save')} style={styles.menuOption} accessibilityRole="button">
+                    <Ionicons name="download-outline" size={19} color={colors.ink} />
+                    <Text style={styles.menuOptionText}>Salvar no aparelho</Text>
+                  </Pressable>
+                  <Pressable onPress={() => performPhotoAction('share')} style={styles.menuOption} accessibilityRole="button">
+                    <Ionicons name="share-outline" size={19} color={colors.ink} />
+                    <Text style={styles.menuOptionText}>Compartilhar foto</Text>
+                  </Pressable>
+                  <Pressable onPress={() => performPhotoAction('caption')} style={styles.menuOption} accessibilityRole="button">
+                    <Ionicons name="chatbubble-ellipses-outline" size={19} color={colors.ink} />
+                    <Text style={styles.menuOptionText}>Compartilhar legenda</Text>
+                  </Pressable>
+                  <Pressable
+                    onPress={() => {
+                      setServiceDraft(selectedPhoto.serviceId || '');
+                      setEditingService(true);
+                      setPhotoMenuVisible(false);
+                      setPhotoActionError('');
+                    }}
+                    style={styles.menuOption}
+                    accessibilityRole="button"
+                  >
+                    <Ionicons name="create-outline" size={19} color={colors.ink} />
+                    <Text style={styles.menuOptionText}>Editar serviço</Text>
+                  </Pressable>
+                  <Pressable
+                    onPress={() => {
+                      setDeleteConfirmVisible(true);
+                      setPhotoMenuVisible(false);
+                      setPhotoActionError('');
+                    }}
+                    style={styles.menuOption}
+                    accessibilityRole="button"
+                  >
+                    <Ionicons name="trash-outline" size={19} color={colors.danger} />
+                    <Text style={[styles.menuOptionText, styles.menuDeleteText]}>Apagar foto</Text>
+                  </Pressable>
+                </View>
+              )}
               {deleteConfirmVisible && selectedPhoto ? (
                 <View style={styles.confirmCard} accessibilityRole="alert">
                   <Text style={styles.confirmTitle}>Apagar esta foto?</Text>
@@ -305,7 +614,21 @@ export default function ClientDetailScreen({ route }) {
                     >
                       <Ionicons name="chevron-back" size={25} color="#FFFFFF" />
                     </Pressable>
-                    <Image source={{ uri: selectedPhoto.image }} style={styles.modalImage} resizeMode="contain" />
+                    <View style={styles.modalImageFrame}>
+                      {photoLoadError ? (
+                        <View style={styles.modalImageFallback}>
+                          <Ionicons name="image-outline" size={34} color="#FFFFFF" />
+                          <Text style={styles.modalImageFallbackText}>Não foi possível carregar esta foto</Text>
+                        </View>
+                      ) : (
+                        <Image
+                          source={{ uri: selectedPhoto.image }}
+                          style={styles.modalImage}
+                          resizeMode="contain"
+                          onError={() => setPhotoLoadError(true)}
+                        />
+                      )}
+                    </View>
                     <Pressable
                       onPress={() => movePhoto(1)}
                       disabled={photos.length < 2 || editingService || Boolean(photoAction)}
@@ -320,21 +643,35 @@ export default function ClientDetailScreen({ route }) {
                     <Text style={styles.photoCounter}>{selectedPhotoIndex + 1} de {photos.length} resultados</Text>
                     <Text style={styles.sessionTitle}>{selectedPhoto.title}</Text>
                     <Text style={styles.sessionMeta}>
-                      Serviço: {selectedPhoto.service || 'Não definido'}
+                      Serviço: {selectedPhoto.service || 'Sem vínculo'}
                     </Text>
                     <Text style={styles.sessionMeta}>{new Date(selectedPhoto.date).toLocaleDateString('pt-BR', { day: 'numeric', month: 'long', year: 'numeric' })}</Text>
                     {editingService ? (
                       <>
-                        <TextInput
-                          value={serviceDraft}
-                          onChangeText={setServiceDraft}
-                          style={styles.serviceInput}
-                          placeholder="Ex.: Corte, coloração, escova"
-                          placeholderTextColor={colors.muted}
-                          maxLength={80}
-                          returnKeyType="done"
-                          accessibilityLabel="Serviço associado à foto"
-                        />
+                        <Text style={styles.servicePickerLabel}>Vincular a um serviço deste histórico</Text>
+                        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.serviceChoices}>
+                          <Pressable
+                            onPress={() => setServiceDraft('')}
+                            style={[styles.serviceChoice, !serviceDraft && styles.serviceChoiceSelected]}
+                            accessibilityRole="button"
+                            accessibilityState={{ selected: !serviceDraft }}
+                          >
+                            <Text style={[styles.serviceChoiceText, !serviceDraft && styles.serviceChoiceTextSelected]}>Sem vínculo</Text>
+                          </Pressable>
+                          {clientServiceRecords.map((service) => (
+                            <Pressable
+                              key={service.id}
+                              onPress={() => setServiceDraft(service.id)}
+                              style={[styles.serviceChoice, serviceDraft === service.id && styles.serviceChoiceSelected]}
+                              accessibilityRole="button"
+                              accessibilityState={{ selected: serviceDraft === service.id }}
+                            >
+                              <Text style={[styles.serviceChoiceText, serviceDraft === service.id && styles.serviceChoiceTextSelected]}>
+                                {service.name}
+                              </Text>
+                            </Pressable>
+                          ))}
+                        </ScrollView>
                         <View style={styles.photoActionButtons}>
                           <Pressable
                             onPress={() => {
@@ -361,37 +698,7 @@ export default function ClientDetailScreen({ route }) {
                           </Pressable>
                         </View>
                       </>
-                    ) : (
-                      <View style={styles.photoActionButtons}>
-                        <Pressable
-                          onPress={() => {
-                            setServiceDraft(selectedPhoto.service || '');
-                            setEditingService(true);
-                            setPhotoActionError('');
-                          }}
-                          disabled={Boolean(photoAction)}
-                          style={[styles.actionButton, styles.saveButton, photoAction && styles.disabledButton]}
-                          accessibilityRole="button"
-                          accessibilityLabel="Editar serviço associado à foto"
-                        >
-                          <Ionicons name="create-outline" size={17} color="#FFFFFF" />
-                          <Text style={styles.saveButtonText}>Editar serviço</Text>
-                        </Pressable>
-                        <Pressable
-                          onPress={() => {
-                            setDeleteConfirmVisible(true);
-                            setPhotoActionError('');
-                          }}
-                          disabled={Boolean(photoAction)}
-                          style={[styles.actionButton, styles.deleteButton, photoAction && styles.disabledButton]}
-                          accessibilityRole="button"
-                          accessibilityLabel="Apagar foto do histórico"
-                        >
-                          <Ionicons name="trash-outline" size={17} color={colors.background} />
-                          <Text style={styles.deleteButtonText}>Apagar foto</Text>
-                        </Pressable>
-                      </View>
-                    )}
+                    ) : null}
                     {!!photoActionError && <Text accessibilityRole="alert" style={styles.photoActionError}>{photoActionError}</Text>}
                   </View>
                 </>
@@ -407,16 +714,28 @@ export default function ClientDetailScreen({ route }) {
         onClose={() => setEditVisible(false)}
         onSave={(changes) => updateClient(client.id, changes)}
       />
+      <ClientServiceModal
+        visible={serviceFormVisible}
+        clientName={client.name}
+        service={serviceToEdit}
+        onClose={() => {
+          setServiceFormVisible(false);
+          setServiceToEdit(null);
+        }}
+        onSave={saveClientService}
+      />
     </>
   );
 }
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.background },
-  content: { paddingHorizontal: 14, paddingTop: 12, paddingBottom: 20, flexGrow: 1 },
-  profile: { backgroundColor: colors.surface, borderRadius: 16, borderWidth: 1, borderColor: colors.border, padding: 13, marginBottom: 10 },
-  profileTop: { flexDirection: 'row', alignItems: 'center', marginBottom: 10 },
+  content: { paddingHorizontal: designTokens.spacing.md, paddingTop: designTokens.spacing.md, paddingBottom: designTokens.spacing.xl, flexGrow: 1 },
+  profile: { backgroundColor: colors.surface, borderRadius: designTokens.radii.panel, borderWidth: 1, borderColor: colors.border, padding: designTokens.spacing.lg, marginBottom: designTokens.spacing.md, ...designTokens.elevation.card },
+  profileTop: { flexDirection: 'row', alignItems: 'center', marginBottom: designTokens.spacing.md },
+  avatarButton: { width: 76, height: 76, borderRadius: 38 },
   avatar: { width: 76, height: 76, borderRadius: 38, backgroundColor: colors.soft },
+  avatarCamera: { position: 'absolute', right: 0, bottom: 0, width: 25, height: 25, borderRadius: 13, backgroundColor: colors.primaryDark, borderWidth: 2, borderColor: colors.surface, alignItems: 'center', justifyContent: 'center' },
   avatarFallback: { alignItems: 'center', justifyContent: 'center' },
   initial: { color: colors.primary, fontWeight: '700', fontSize: 30 },
   metrics: { flex: 1, flexDirection: 'row', justifyContent: 'space-around', marginLeft: 10 },
@@ -426,16 +745,18 @@ const styles = StyleSheet.create({
   name: { color: colors.ink, fontWeight: '800', fontSize: 20 },
   bio: { color: colors.ink, fontSize: 15, lineHeight: 22, marginTop: 5 },
   contact: { color: colors.muted, fontSize: 13, marginTop: 4 },
-  editClientButton: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7, minHeight: 42, borderRadius: 10, backgroundColor: colors.soft, marginTop: 11 },
-  editClientText: { color: colors.primaryDark, fontSize: 14, fontWeight: '700' },
-  segment: { flexDirection: 'row', padding: 3, borderRadius: 11, backgroundColor: '#EAE1DF', marginBottom: 10 },
-  segmentButton: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7, paddingVertical: 10, borderRadius: 9 },
+  editClientButton: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7, minHeight: 44, borderRadius: designTokens.radii.control, backgroundColor: colors.soft, marginTop: designTokens.spacing.md },
+  editClientText: { color: colors.primary, fontSize: 14, fontWeight: '700' },
+  addServiceButton: { minHeight: 46, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, backgroundColor: colors.primaryDark, borderRadius: designTokens.radii.control, marginBottom: designTokens.spacing.md },
+  addServiceText: { color: '#FFFFFF', fontSize: 14, fontWeight: '700' },
+  segment: { flexDirection: 'row', padding: 4, borderRadius: designTokens.radii.control, backgroundColor: colors.soft, marginBottom: designTokens.spacing.md },
+  segmentButton: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7, paddingVertical: 11, borderRadius: designTokens.radii.control - 2 },
   segmentSelected: { backgroundColor: colors.primaryDark },
   segmentText: { color: colors.muted, fontSize: 14, fontWeight: '700' },
   segmentTextSelected: { color: '#FFFFFF' },
-  photoControls: { marginBottom: 10 },
-  photoButtons: { flexDirection: 'row', gap: 8 },
-  photoButton: { flex: 1, minHeight: 43, borderRadius: 11, flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 7 },
+  photoControls: { marginBottom: designTokens.spacing.md },
+  photoButtons: { flexDirection: 'row', gap: designTokens.spacing.sm },
+  photoButton: { flex: 1, minHeight: 46, borderRadius: designTokens.radii.control, flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 7 },
   cameraButton: { backgroundColor: colors.primaryDark },
   galleryButton: { backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.primary },
   cameraButtonText: { color: '#FFFFFF', fontSize: 14, fontWeight: '700' },
@@ -443,36 +764,55 @@ const styles = StyleSheet.create({
   disabledButton: { opacity: 0.6 },
   uploadingText: { color: colors.muted, fontSize: 13, marginTop: 7 },
   photoError: { color: colors.danger, backgroundColor: '#F9E8E6', borderRadius: 9, padding: 10, marginTop: 7, fontSize: 14, lineHeight: 20 },
-  gridRow: { flexDirection: 'row', justifyContent: 'space-between', gap: 3 },
-  serviceRow: { flexDirection: 'row', alignItems: 'center', backgroundColor: colors.surface, borderRadius: 12, borderWidth: 1, borderColor: colors.border, padding: 10, marginBottom: 7 },
-  serviceIcon: { width: 30, height: 30, borderRadius: 10, backgroundColor: colors.soft, justifyContent: 'center', alignItems: 'center', marginRight: 9 },
-  serviceInfo: { flex: 1 },
-  serviceName: { color: colors.ink, fontWeight: '700', fontSize: 16 },
+  gridRow: { flexDirection: 'row', justifyContent: 'flex-start', gap: 3 },
+  serviceRow: { backgroundColor: colors.surface, borderRadius: designTokens.radii.card, borderWidth: 1, borderColor: colors.border, padding: designTokens.spacing.md, marginBottom: designTokens.spacing.sm, ...designTokens.elevation.card },
+  serviceMain: { width: '100%' },
+  serviceTopRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 7 },
+  serviceName: { flex: 1, minWidth: 0, color: colors.ink, fontWeight: '700', fontSize: 16 },
   serviceDate: { color: colors.muted, fontSize: 13, marginTop: 3 },
+  serviceDetails: { color: colors.primary, fontSize: 13, fontWeight: '700', marginTop: 5 },
+  serviceNotes: { color: colors.ink, fontSize: 13, lineHeight: 18, marginTop: 4 },
+  serviceActions: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 10, borderTopWidth: 1, borderTopColor: colors.border, paddingTop: 9 },
+  serviceActionButton: { minHeight: 38, flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 10, borderRadius: designTokens.radii.control, backgroundColor: colors.soft },
+  serviceActionText: { color: colors.primary, fontSize: 13, fontWeight: '700' },
+  serviceDeleteText: { color: colors.danger, fontSize: 13, fontWeight: '700' },
   modalBackdrop: { flex: 1, backgroundColor: 'rgba(25, 16, 20, 0.96)' },
   modalContent: { flex: 1, paddingHorizontal: 16 },
   photoKeyboard: { flex: 1 },
   modalScrollContent: { flexGrow: 1, justifyContent: 'center', paddingVertical: 10 },
-  closeButton: { alignSelf: 'flex-end', width: 38, height: 38, borderRadius: 19, backgroundColor: 'rgba(255,255,255,0.16)', alignItems: 'center', justifyContent: 'center', marginBottom: 8 },
-  carousel: { minHeight: 220, flexDirection: 'row', alignItems: 'center' },
+  photoToolbar: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 8 },
+  toolbarButton: { width: 40, height: 40, borderRadius: 20, backgroundColor: 'rgba(255,255,255,0.16)', alignItems: 'center', justifyContent: 'center' },
+  photoMenu: { alignSelf: 'flex-end', width: '82%', backgroundColor: colors.surface, borderRadius: designTokens.radii.card, paddingVertical: 5, marginBottom: 10, ...designTokens.elevation.floating },
+  menuOption: { minHeight: 43, flexDirection: 'row', alignItems: 'center', gap: 11, paddingHorizontal: 13 },
+  menuOptionText: { color: colors.ink, fontSize: 14, fontWeight: '600' },
+  menuDeleteText: { color: colors.danger },
+  carousel: { width: '100%', minHeight: 220, flexDirection: 'row', alignItems: 'center', flexShrink: 0, gap: 4 },
   carouselButton: { width: 42, height: 48, borderRadius: 14, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(255,255,255,0.17)' },
   carouselDisabled: { opacity: 0.35 },
-  modalImage: { flex: 1, height: '100%' },
-  sessionDetails: { backgroundColor: colors.surface, borderRadius: 14, padding: 15, marginTop: 12 },
+  modalImageFrame: { flex: 1, height: '100%', minWidth: 0, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
+  modalImage: { width: '100%', height: '100%', backgroundColor: 'transparent' },
+  modalImageFallback: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 8, padding: 18 },
+  modalImageFallbackText: { color: '#FFFFFF', fontSize: 14, textAlign: 'center' },
+  sessionDetails: { backgroundColor: colors.surface, borderRadius: designTokens.radii.card, padding: designTokens.spacing.lg, marginTop: designTokens.spacing.md, ...designTokens.elevation.card },
   photoCounter: { color: colors.primary, fontSize: 13, fontWeight: '800', marginBottom: 5 },
   sessionTitle: { color: colors.ink, fontWeight: '800', fontSize: 20 },
   sessionMeta: { color: colors.muted, fontSize: 15, marginTop: 7 },
-  photoActionButtons: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 10 },
-  actionButton: { flex: 1, minWidth: 112, minHeight: 48, borderRadius: 10, flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 6, paddingHorizontal: 8 },
+  photoActionButtons: { flexDirection: 'row', flexWrap: 'nowrap', gap: 8, marginTop: 10 },
+  actionButton: { flex: 1, minWidth: 0, minHeight: 48, borderRadius: 10, flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 6, paddingHorizontal: 6 },
   saveButton: { backgroundColor: colors.primaryDark },
   saveButtonText: { color: '#FFFFFF', fontSize: 14, fontWeight: '700' },
   deleteButton: { backgroundColor: colors.danger },
   deleteButtonText: { color: colors.background, fontSize: 14, fontWeight: '700' },
   cancelButton: { backgroundColor: colors.soft, borderWidth: 1, borderColor: colors.border },
   cancelButtonText: { color: colors.ink, fontSize: 14, fontWeight: '700' },
-  serviceInput: { minHeight: 46, borderRadius: 10, borderWidth: 1, borderColor: colors.border, color: colors.ink, backgroundColor: colors.background, paddingHorizontal: 12, marginTop: 10, fontSize: 15 },
+  servicePickerLabel: { color: colors.ink, fontSize: 14, fontWeight: '700', marginTop: 11, marginBottom: 7 },
+  serviceChoices: { gap: 7, paddingVertical: 2 },
+  serviceChoice: { minHeight: 38, justifyContent: 'center', borderWidth: 1, borderColor: colors.border, backgroundColor: colors.background, borderRadius: 18, paddingHorizontal: 11 },
+  serviceChoiceSelected: { backgroundColor: colors.primaryDark, borderColor: colors.primaryDark },
+  serviceChoiceText: { color: colors.ink, fontSize: 13, fontWeight: '600' },
+  serviceChoiceTextSelected: { color: '#FFFFFF' },
   photoActionError: { color: colors.danger, fontSize: 13, marginTop: 8 },
-  confirmCard: { backgroundColor: colors.surface, borderRadius: 16, padding: 18 },
+  confirmCard: { backgroundColor: colors.surface, borderRadius: designTokens.radii.panel, padding: designTokens.spacing.lg, ...designTokens.elevation.card },
   confirmTitle: { color: colors.ink, fontWeight: '800', fontSize: 20 },
   confirmMessage: { color: colors.muted, fontSize: 15, lineHeight: 21, marginTop: 8 },
   confirmButtons: { flexDirection: 'row', gap: 8, marginTop: 18 },

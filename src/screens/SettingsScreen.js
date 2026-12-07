@@ -1,8 +1,11 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Alert, StyleSheet } from 'react-native';
 import { ActivityIndicator, Pressable, ScrollView, SafeAreaView, Switch, Text, TextInput, View } from '../components/AdaptiveUI';
 import { useSalon } from '../services/SalonContext';
 import { useAppearance } from '../services/AppearanceContext';
+import { deleteGroqApiKey, getGroqApiKey, saveGroqApiKey } from '../services/groqKeyStore';
+import { getReminderPermission } from '../services/appointmentNotifications';
+import { DEFAULT_GROQ_MODEL, GROQ_MODELS } from '../data/groqModels';
 import colors from '../theme';
 
 function ChoiceRow({ label, value, options, onChange, disabled }) {
@@ -19,6 +22,7 @@ function ChoiceRow({ label, value, options, onChange, disabled }) {
               disabled={disabled}
               accessibilityRole="button"
               accessibilityState={{ selected }}
+              accessibilityLabel={option.id || option.label}
               style={[styles.choice, selected && styles.choiceSelected]}
             >
               <Text style={[styles.choiceText, selected && styles.choiceTextSelected]}>{option.label}</Text>
@@ -50,13 +54,46 @@ function ToggleRow({ title, description, value, onValueChange, colors: palette, 
 }
 
 export default function SettingsScreen() {
-  const { preferences, updatePreferences, restoreDemoData } = useSalon();
+  const {
+    preferences,
+    updatePreferences,
+    restoreDemoData,
+    clearAppointmentsAndServices,
+    enableAppointmentReminders,
+  } = useSalon();
   const { colors: palette } = useAppearance();
   const [salonName, setSalonName] = useState(preferences.salonName);
-  const [endpoint, setEndpoint] = useState(preferences.aiEndpoint);
+  const [groqKey, setGroqKey] = useState('');
+  const [groqConfigured, setGroqConfigured] = useState(false);
+  const [notificationsGranted, setNotificationsGranted] = useState(false);
+  const [notificationsSupported, setNotificationsSupported] = useState(true);
+  const [loadingSecureSettings, setLoadingSecureSettings] = useState(true);
   const [saving, setSaving] = useState('');
   const [error, setError] = useState('');
-  const aiConfigured = Boolean(preferences.aiEndpoint.trim());
+  const aiConfigured = groqConfigured;
+
+  useEffect(() => {
+    let active = true;
+    Promise.allSettled([getGroqApiKey(), getReminderPermission()])
+      .then(([keyResult, permissionResult]) => {
+        if (!active) return;
+        if (keyResult.status === 'fulfilled') {
+          setGroqConfigured(Boolean(keyResult.value));
+        } else {
+          setError(keyResult.reason?.message || 'Não foi possível carregar a chave Groq segura.');
+        }
+        if (permissionResult.status === 'fulfilled') {
+          setNotificationsGranted(Boolean(permissionResult.value.granted));
+          setNotificationsSupported(!permissionResult.value.unsupported);
+        } else {
+          setError(permissionResult.reason?.message || 'Não foi possível consultar a permissão de notificações.');
+        }
+      })
+      .finally(() => {
+        if (active) setLoadingSecureSettings(false);
+      });
+    return () => { active = false; };
+  }, []);
 
   const savePreference = async (key, value, setLocalValue) => {
     setSaving(key);
@@ -80,13 +117,69 @@ export default function SettingsScreen() {
     savePreference('salonName', value, setSalonName);
   };
 
-  const saveEndpoint = () => {
-    const value = endpoint.trim();
-    if (value && !/^https?:\/\//i.test(value)) {
-      setError('O endpoint deve começar com http:// ou https://.');
+  const saveGroqKey = async () => {
+    if (!groqKey.trim()) {
+      setError('Informe a GROQ_API_KEY antes de salvar.');
       return;
     }
-    savePreference('aiEndpoint', value, setEndpoint);
+    setSaving('groq-key');
+    setError('');
+    try {
+      await saveGroqApiKey(groqKey);
+      setGroqConfigured(true);
+      setGroqKey('');
+      Alert.alert('Chave salva', 'A chave Groq foi armazenada com segurança neste aparelho.');
+    } catch (saveError) {
+      setError(saveError.message || 'Não foi possível salvar a chave Groq.');
+    } finally {
+      setSaving('');
+    }
+  };
+
+  const removeGroqKey = () => {
+    Alert.alert('Remover chave Groq?', 'A IA deixará de usar Groq até uma nova chave ser configurada.', [
+      { text: 'Cancelar', style: 'cancel' },
+      {
+        text: 'Remover',
+        style: 'destructive',
+        onPress: async () => {
+          setSaving('groq-key');
+          setError('');
+          try {
+            await deleteGroqApiKey();
+            setGroqConfigured(false);
+          } catch (removeError) {
+            setError(removeError.message || 'Não foi possível remover a chave Groq.');
+          } finally {
+            setSaving('');
+          }
+        },
+      },
+    ]);
+  };
+
+  const enableReminders = async () => {
+    setSaving('notifications');
+    setError('');
+    try {
+      const result = await enableAppointmentReminders();
+      const permission = await getReminderPermission();
+      setNotificationsGranted(Boolean(permission.granted));
+      setNotificationsSupported(!permission.unsupported);
+      if (result?.notificationWarning) {
+        setError(result.notificationWarning);
+      } else {
+        const count = result?.scheduledCount || 0;
+        Alert.alert(
+          'Lembretes ativados',
+          count ? `${count} agendamento(s) futuro(s) receberam lembretes locais.` : 'A permissão está ativa. Novos agendamentos receberão lembretes.',
+        );
+      }
+    } catch (permissionError) {
+      setError(permissionError.message || 'Não foi possível ativar os lembretes.');
+    } finally {
+      setSaving('');
+    }
   };
 
   const confirmRestore = () => {
@@ -102,11 +195,38 @@ export default function SettingsScreen() {
             setSaving('restore');
             setError('');
             try {
-              await restoreDemoData();
+              const result = await restoreDemoData();
               setSalonName('Meu Salão');
-              setEndpoint(process.env.EXPO_PUBLIC_AI_API_URL || '');
+              if (result?.notificationWarning) setError(result.notificationWarning);
             } catch (restoreError) {
               setError(restoreError.message || 'Não foi possível restaurar os dados.');
+            } finally {
+              setSaving('');
+            }
+          },
+        },
+      ],
+    );
+  };
+
+  const confirmClearRecords = () => {
+    Alert.alert(
+      'Zerar agendamentos e serviços?',
+      'Todos os agendamentos e registros de serviços serão removidos. Clientes, fotos, preferências e a chave Groq serão mantidos; os vínculos de serviço das fotos serão limpos.',
+      [
+        { text: 'Cancelar', style: 'cancel' },
+        {
+          text: 'Zerar registros',
+          style: 'destructive',
+          onPress: async () => {
+            setSaving('clear-records');
+            setError('');
+            try {
+              const result = await clearAppointmentsAndServices();
+              if (result?.notificationWarning) setError(result.notificationWarning);
+              else Alert.alert('Registros removidos', 'Agendamentos e serviços foram zerados.');
+            } catch (clearError) {
+              setError(clearError.message || 'Não foi possível zerar os agendamentos e serviços.');
             } finally {
               setSaving('');
             }
@@ -186,35 +306,85 @@ export default function SettingsScreen() {
             colors={palette}
             disabled={Boolean(saving)}
           />
-          <View style={styles.endpointHeading}>
+          <View style={styles.subsectionHeading}>
             <Text style={styles.subsectionTitle}>IA Secretária</Text>
             <View style={[styles.status, aiConfigured ? styles.statusOn : styles.statusOff]}>
               <View style={[styles.statusDot, aiConfigured ? styles.dotOn : styles.dotOff]} />
               <Text style={[styles.statusText, aiConfigured ? styles.statusTextOn : styles.statusTextOff]}>
-                {aiConfigured ? 'Configurada' : 'Sem endpoint'}
+                {loadingSecureSettings ? 'Verificando' : groqConfigured ? 'Groq configurada' : 'Não configurada'}
               </Text>
             </View>
           </View>
-          <Text style={styles.label}>URL da API</Text>
+          <Text style={styles.label}>Chave GROQ_API_KEY</Text>
           <TextInput
-            value={endpoint}
-            onChangeText={setEndpoint}
-            placeholder="https://seu-servidor/assistant"
+            value={groqKey}
+            onChangeText={setGroqKey}
+            placeholder={groqConfigured ? 'Chave salva com segurança' : 'Cole sua chave Groq'}
             placeholderTextColor={palette.muted}
-            style={styles.endpointInput}
+            style={styles.apiKeyInput}
             autoCapitalize="none"
             autoCorrect={false}
-            keyboardType="url"
-            accessibilityLabel="Endpoint da API da IA"
+            secureTextEntry
+            accessibilityLabel="Chave de API Groq"
           />
-          <Pressable onPress={saveEndpoint} disabled={Boolean(saving)} style={[styles.saveButton, styles.endpointButton]}>
-            {saving === 'aiEndpoint' ? <ActivityIndicator color="#FFFFFF" size="small" /> : <Text style={styles.saveButtonText}>Salvar endpoint</Text>}
+          <View style={styles.groqActions}>
+            <Pressable onPress={saveGroqKey} disabled={Boolean(saving) || loadingSecureSettings} style={[styles.saveButton, styles.groqSaveButton]}>
+              {saving === 'groq-key' ? <ActivityIndicator color="#FFFFFF" size="small" /> : <Text style={styles.saveButtonText}>Salvar chave</Text>}
+            </Pressable>
+            {groqConfigured && (
+              <Pressable onPress={removeGroqKey} disabled={Boolean(saving)} style={styles.removeKeyButton}>
+                <Text style={styles.removeKeyText}>Remover</Text>
+              </Pressable>
+            )}
+          </View>
+          <Text style={styles.help}>A chave fica no armazenamento seguro do aparelho, não no AsyncStorage nem no código. Ao conversar, a mensagem e dados necessários da agenda/serviços são enviados à Groq. Não envie informações sensíveis; para distribuir o app, prefira um backend intermediário.</Text>
+          <ChoiceRow
+            label="Modelo da Groq"
+            value={preferences.aiModel || DEFAULT_GROQ_MODEL}
+            options={GROQ_MODELS.map((model) => ({ value: model.id, id: model.id, label: model.label }))}
+            onChange={(value) => savePreference('aiModel', value)}
+            disabled={Boolean(saving)}
+          />
+          {saving === 'aiModel' ? (
+            <View style={styles.modelSaving}>
+              <ActivityIndicator color={palette.primary} size="small" />
+              <Text style={styles.help}>Salvando modelo...</Text>
+            </View>
+          ) : (
+            <Text style={styles.help}>Identificador usado na API: {preferences.aiModel || DEFAULT_GROQ_MODEL}. A escolha é salva nas preferências do salão.</Text>
+          )}
+        </View>
+
+        <View style={styles.section}>
+          <View style={styles.subsectionHeading}>
+            <Text style={styles.sectionTitle}>Notificações de Agendamentos</Text>
+            <View style={[styles.status, notificationsGranted ? styles.statusOn : styles.statusOff]}>
+              <View style={[styles.statusDot, notificationsGranted ? styles.dotOn : styles.dotOff]} />
+              <Text style={[styles.statusText, notificationsGranted ? styles.statusTextOn : styles.statusTextOff]}>
+                {loadingSecureSettings ? 'Verificando' : !notificationsSupported ? 'Indisponíveis' : notificationsGranted ? 'Ativadas' : 'Desativadas'}
+              </Text>
+            </View>
+          </View>
+          <Text style={styles.settingDescription}>Lembretes locais no aparelho do salão, 24 horas, 2 horas e 15 minutos antes. A permissão só é solicitada quando você ativa este recurso. Toque para abrir o horário, ligar à cliente e registrar a confirmação.</Text>
+          <Pressable
+            onPress={enableReminders}
+            disabled={Boolean(saving) || loadingSecureSettings || !notificationsSupported}
+            style={[styles.saveButton, styles.notificationButton, (Boolean(saving) || !notificationsSupported) && styles.disabled]}
+          >
+            {saving === 'notifications'
+              ? <ActivityIndicator color="#FFFFFF" size="small" />
+              : <Text style={styles.saveButtonText}>{notificationsGranted ? 'Ativar lembretes futuros' : 'Permitir e ativar lembretes'}</Text>}
           </Pressable>
-          <Text style={styles.help}>A URL é salva neste aparelho. Não inclua chaves privadas no aplicativo.</Text>
         </View>
 
         <View style={styles.section}>
           <Text style={styles.sectionTitle}>Dados Locais</Text>
+          <Text style={styles.settingDescription}>Zera agendamentos e serviços, mas mantém clientes, fotos e preferências.</Text>
+          <Pressable onPress={confirmClearRecords} disabled={Boolean(saving)} style={styles.clearRecordsButton}>
+            {saving === 'clear-records'
+              ? <ActivityIndicator color={palette.danger} />
+              : <Text style={styles.clearRecordsText}>Zerar agendamentos e serviços</Text>}
+          </Pressable>
           <Text style={styles.settingDescription}>Restaura clientes, fotos e agendamentos de exemplo.</Text>
           <Pressable onPress={confirmRestore} disabled={Boolean(saving)} style={styles.restoreButton}>
             {saving === 'restore' ? <ActivityIndicator color={palette.primary} /> : <Text style={styles.restoreText}>Restaurar dados de demonstração</Text>}
@@ -229,7 +399,7 @@ export default function SettingsScreen() {
 
 const styles = StyleSheet.create({
   safeArea: { flex: 1, backgroundColor: colors.background },
-  content: { paddingHorizontal: 14, paddingTop: 8, paddingBottom: 18 },
+  content: { paddingHorizontal: 14, paddingTop: 8, paddingBottom: 112 },
   eyebrow: { color: colors.primary, fontSize: 13, fontWeight: '800', letterSpacing: 1, marginBottom: 3 },
   heading: { color: colors.ink, fontSize: 24, fontWeight: '800', letterSpacing: -0.5 },
   subtitle: { color: colors.muted, fontSize: 15, marginTop: 3, marginBottom: 12 },
@@ -243,6 +413,7 @@ const styles = StyleSheet.create({
   choiceSelected: { backgroundColor: colors.primaryDark, borderColor: colors.primaryDark },
   choiceText: { color: colors.ink, fontSize: 14, fontWeight: '700', textAlign: 'center' },
   choiceTextSelected: { color: '#FFFFFF' },
+  modelSaving: { flexDirection: 'row', alignItems: 'center', gap: 7 },
   settingRow: { flexDirection: 'row', alignItems: 'center', borderTopWidth: 1, borderTopColor: colors.border, marginTop: 10, paddingTop: 8 },
   settingCopy: { flex: 1, paddingRight: 8 },
   settingTitle: { color: colors.ink, fontSize: 15, fontWeight: '700' },
@@ -251,7 +422,7 @@ const styles = StyleSheet.create({
   input: { flex: 1, minWidth: 0, borderWidth: 1, borderColor: colors.border, borderRadius: 9, paddingHorizontal: 11, paddingVertical: 10, color: colors.ink, fontSize: 16 },
   saveButton: { backgroundColor: colors.primaryDark, borderRadius: 9, minWidth: 76, minHeight: 44, paddingHorizontal: 12, justifyContent: 'center', alignItems: 'center' },
   saveButtonText: { color: '#FFFFFF', fontSize: 14, fontWeight: '700' },
-  endpointHeading: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', borderTopWidth: 1, borderTopColor: colors.border, marginTop: 10, paddingTop: 10 },
+  subsectionHeading: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', borderTopWidth: 1, borderTopColor: colors.border, marginTop: 10, paddingTop: 10 },
   status: { flexDirection: 'row', alignItems: 'center', borderRadius: 12, paddingVertical: 5, paddingHorizontal: 8 },
   statusOn: { backgroundColor: '#E8F3EA' },
   statusOff: { backgroundColor: colors.soft },
@@ -260,10 +431,17 @@ const styles = StyleSheet.create({
   dotOff: { backgroundColor: colors.primary },
   statusText: { fontSize: 13, fontWeight: '700' },
   statusTextOn: { color: colors.success },
-  statusTextOff: { color: colors.primaryDark },
-  endpointInput: { borderWidth: 1, borderColor: colors.border, borderRadius: 9, paddingHorizontal: 11, paddingVertical: 10, color: colors.ink, fontSize: 16 },
-  endpointButton: { alignSelf: 'flex-start', marginTop: 8 },
+  statusTextOff: { color: colors.primary },
+  apiKeyInput: { borderWidth: 1, borderColor: colors.border, borderRadius: 9, paddingHorizontal: 11, paddingVertical: 10, color: colors.ink, fontSize: 16 },
+  groqActions: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 8 },
+  groqSaveButton: { minWidth: 120 },
+  removeKeyButton: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 10 },
+  removeKeyText: { color: colors.danger, fontSize: 14, fontWeight: '700' },
+  notificationButton: { alignSelf: 'flex-start', marginTop: 11 },
+  disabled: { opacity: 0.6 },
   help: { color: colors.muted, fontSize: 13, lineHeight: 18, marginTop: 7 },
+  clearRecordsButton: { minHeight: 48, borderRadius: 9, borderWidth: 1, borderColor: colors.danger, alignItems: 'center', justifyContent: 'center', marginTop: 10, paddingHorizontal: 10 },
+  clearRecordsText: { color: colors.danger, fontWeight: '700', fontSize: 14 },
   restoreButton: { minHeight: 48, borderRadius: 9, borderWidth: 1, borderColor: '#D8B1B0', alignItems: 'center', justifyContent: 'center', marginTop: 10, paddingHorizontal: 10 },
   restoreText: { color: colors.primaryDark, fontWeight: '700', fontSize: 14 },
   error: { color: colors.danger, backgroundColor: '#F9E8E6', borderRadius: 9, padding: 10, marginBottom: 10, fontSize: 15 },

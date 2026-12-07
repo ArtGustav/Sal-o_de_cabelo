@@ -24,7 +24,19 @@
           "cameraPermission": "Permita que o Salão use a câmera para registrar resultados das sessões.",
           "microphonePermission": false
         }
-      ]
+      ],
+      [
+        "expo-media-library",
+        {
+          "photosPermission": "Permita que o Salão acesse fotos para compartilhar resultados.",
+          "savePhotosPermission": "Permita que o Salão salve resultados na galeria do aparelho.",
+          "granularPermissions": [
+            "photo"
+          ]
+        }
+      ],
+      "expo-secure-store",
+      "expo-notifications"
     ],
     "extra": {
       "eas": {

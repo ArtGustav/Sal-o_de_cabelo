@@ -20,5 +20,5 @@ const styles = StyleSheet.create({
   scheduled: { backgroundColor: colors.soft },
   text: { fontSize: 12, fontWeight: '700' },
   completedText: { color: colors.success },
-  scheduledText: { color: colors.primaryDark },
+  scheduledText: { color: colors.primary },
 });

@@ -2,10 +2,13 @@ import React from 'react';
 import { StyleSheet } from 'react-native';
 import { Icon as Ionicons, Pressable, Text, View } from './AdaptiveUI';
 import StatusBadge from './StatusBadge';
-import colors from '../theme';
+import { formatCurrency } from '../services/currency';
+import colors, { designTokens } from '../theme';
 
-export default function AppointmentCard({ appointment, onComplete, onEdit, onDelete, onPress }) {
+export default function AppointmentCard({ appointment, onComplete, onReopen, onEdit, onDelete, onPress }) {
   const date = new Date(appointment.date);
+  const amountPaid = appointment.serviceDetails?.amountPaid;
+  const displayedAmount = amountPaid ?? appointment.amount;
   return (
     <View style={styles.card}>
       <View style={styles.row}>
@@ -16,6 +19,11 @@ export default function AppointmentCard({ appointment, onComplete, onEdit, onDel
         <Pressable onPress={onPress} style={styles.details} accessibilityRole="button" accessibilityLabel={`Detalhes do agendamento de ${appointment.clientName}`}>
           <Text style={styles.client} numberOfLines={1}>{appointment.clientName}</Text>
           <Text style={styles.service} numberOfLines={1}>{appointment.service}</Text>
+          {displayedAmount != null && (
+            <Text style={styles.amount}>
+              {amountPaid != null ? 'Recebido' : 'Previsto'}: {formatCurrency(displayedAmount)}
+            </Text>
+          )}
           <StatusBadge status={appointment.status} />
         </Pressable>
         <View style={styles.iconActions}>
@@ -33,21 +41,30 @@ export default function AppointmentCard({ appointment, onComplete, onEdit, onDel
           <Text style={styles.completeText}>Marcar como concluído</Text>
         </Pressable>
       )}
+      {appointment.status === 'completed' && (
+        <Pressable onPress={onReopen} style={styles.reopenButton} accessibilityRole="button" accessibilityLabel="Reverter conclusão do atendimento">
+          <Ionicons name="arrow-undo-outline" size={17} color={colors.primary} />
+          <Text style={styles.reopenText}>Reabrir atendimento</Text>
+        </Pressable>
+      )}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  card: { backgroundColor: colors.surface, borderRadius: 12, padding: 9, marginBottom: 6, borderWidth: 1, borderColor: colors.border },
+  card: { backgroundColor: colors.surface, borderRadius: designTokens.radii.card, padding: designTokens.spacing.md, marginBottom: designTokens.spacing.sm, borderWidth: 1, borderColor: colors.border, ...designTokens.elevation.card },
   row: { flexDirection: 'row', alignItems: 'center' },
-  timeColumn: { width: 54, borderRightWidth: 1, borderRightColor: colors.border, marginRight: 8, paddingRight: 7 },
+  timeColumn: { width: 58, borderRightWidth: 1, borderRightColor: colors.border, marginRight: 9, paddingRight: 8 },
   time: { color: colors.primary, fontWeight: '800', fontSize: 15 },
   day: { color: colors.muted, fontSize: 11, marginTop: 2 },
-  details: { flex: 1, gap: 3, paddingVertical: 1 },
-  client: { color: colors.ink, fontWeight: '700', fontSize: 15 },
+  details: { flex: 1, minWidth: 0, gap: 4, paddingVertical: 1 },
+  client: { color: colors.ink, fontWeight: '800', fontSize: 15 },
   service: { color: colors.muted, fontSize: 13 },
+  amount: { color: colors.primary, fontSize: 12, fontWeight: '700' },
   iconActions: { flexDirection: 'row', marginLeft: 3 },
-  iconButton: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center', borderRadius: 9, backgroundColor: colors.background, marginLeft: 3 },
-  completeButton: { minHeight: 36, borderRadius: 9, backgroundColor: colors.soft, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, marginTop: 6 },
+  iconButton: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center', borderRadius: designTokens.radii.control, backgroundColor: colors.background, marginLeft: 3 },
+  completeButton: { minHeight: 40, borderRadius: designTokens.radii.control, backgroundColor: colors.soft, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, marginTop: 9 },
   completeText: { color: colors.primary, fontWeight: '700', fontSize: 13 },
+  reopenButton: { minHeight: 40, borderRadius: designTokens.radii.control, backgroundColor: colors.background, borderWidth: 1, borderColor: colors.border, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, marginTop: 9 },
+  reopenText: { color: colors.primary, fontWeight: '700', fontSize: 13 },
 });
