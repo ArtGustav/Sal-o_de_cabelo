@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Alert, Modal, Platform, StyleSheet } from 'react-native';
 import { FlatList, Icon as Ionicons, KeyboardAvoidingView, Pressable, SafeAreaView, ScrollView, Text, TextInput, View } from '../components/AdaptiveUI';
 import AppointmentCard from '../components/AppointmentCard';
+import AppointmentActionModal from '../components/AppointmentActionModal';
 import AppointmentFormModal from '../components/AppointmentFormModal';
 import EmptyState from '../components/EmptyState';
 import ServiceCompletionModal from '../components/ServiceCompletionModal';
@@ -62,6 +63,10 @@ export default function AgendaScreen({ navigation, route }) {
   const [formVisible, setFormVisible] = useState(false);
   const [editingAppointment, setEditingAppointment] = useState(null);
   const [completionAppointment, setCompletionAppointment] = useState(null);
+  const [actionTarget, setActionTarget] = useState(null);
+  const [actionType, setActionType] = useState('');
+  const [actionBusy, setActionBusy] = useState(false);
+  const [actionError, setActionError] = useState('');
 
   const filteredAppointments = useMemo(() => appointments
     .filter((appointment) => status === 'all' || appointment.status === status)
@@ -116,27 +121,29 @@ export default function AgendaScreen({ navigation, route }) {
     }
   };
 
-  const confirmReopen = (appointment) => {
-    Alert.alert(
-      'Reabrir atendimento?',
-      `${appointment.clientName} · ${appointment.service} voltará para os agendamentos.`,
-      [
-        { text: 'Manter concluído', style: 'cancel' },
-        {
-          text: 'Reabrir',
-          onPress: async () => {
-            try {
-              setError('');
-              const result = await reopenAppointment(appointment.id);
-              if (result?.notificationWarning) Alert.alert('Atendimento reaberto', result.notificationWarning);
-            } catch (reopenError) {
-              setError(reopenError.message || 'Não foi possível reabrir o atendimento.');
-              Alert.alert('Erro ao salvar', reopenError.message || 'Tente novamente.');
-            }
-          },
-        },
-      ],
-    );
+  const openAction = (appointment, type) => {
+    setActionTarget(appointment);
+    setActionType(type);
+    setActionError('');
+  };
+
+  const confirmAction = async () => {
+    if (!actionTarget || actionBusy) return;
+    setActionBusy(true);
+    setActionError('');
+    try {
+      const result = actionType === 'reopen'
+        ? await reopenAppointment(actionTarget.id)
+        : await deleteAppointment(actionTarget.id);
+      setActionTarget(null);
+      if (result?.notificationWarning) {
+        Alert.alert(actionType === 'reopen' ? 'Atendimento reaberto' : 'Atendimento excluído', result.notificationWarning);
+      }
+    } catch (actionFailure) {
+      setActionError(actionFailure.message || 'Não foi possível atualizar o atendimento.');
+    } finally {
+      setActionBusy(false);
+    }
   };
 
   const openNewAppointment = () => {
@@ -160,31 +167,6 @@ export default function AgendaScreen({ navigation, route }) {
       return updateAppointment(editingAppointment.id, values);
     }
     return addAppointment({ id: `appointment-${Date.now()}`, ...values });
-  };
-
-  const confirmDelete = (appointment) => {
-    const completed = appointment.status === 'completed';
-    Alert.alert(
-      completed ? 'Excluir atendimento?' : 'Cancelar agendamento?',
-      `${appointment.clientName} · ${appointment.service}`,
-      [
-        { text: 'Voltar', style: 'cancel' },
-        {
-          text: completed ? 'Excluir' : 'Cancelar agendamento',
-          style: 'destructive',
-          onPress: async () => {
-            try {
-              setError('');
-              const result = await deleteAppointment(appointment.id);
-              if (result?.notificationWarning) Alert.alert('Agendamento excluído', result.notificationWarning);
-            } catch (deleteError) {
-              setError(deleteError.message || 'Não foi possível excluir o agendamento.');
-              Alert.alert('Erro ao salvar', deleteError.message || 'Tente novamente.');
-            }
-          },
-        },
-      ],
-    );
   };
 
   const renderFilterChip = (label, selected, onPress, accessibilityLabel, key = label) => (
@@ -277,9 +259,9 @@ export default function AgendaScreen({ navigation, route }) {
           <AppointmentCard
             appointment={item}
             onComplete={() => setCompletionAppointment(item)}
-            onReopen={() => confirmReopen(item)}
+            onReopen={() => openAction(item, 'reopen')}
             onEdit={() => openEditAppointment(item)}
-            onDelete={() => confirmDelete(item)}
+            onDelete={() => openAction(item, 'delete')}
             onPress={() => navigation.navigate('AppointmentDetail', { appointmentId: item.id, appointment: item })}
           />
         )}
@@ -390,6 +372,21 @@ export default function AgendaScreen({ navigation, route }) {
         appointment={completionAppointment}
         onClose={() => setCompletionAppointment(null)}
         onSave={saveCompletion}
+      />
+      <AppointmentActionModal
+        visible={Boolean(actionTarget)}
+        title={actionType === 'reopen' ? 'Reabrir atendimento?' : actionTarget?.status === 'completed' ? 'Excluir atendimento?' : 'Cancelar agendamento?'}
+        message={actionType === 'reopen'
+          ? `${actionTarget?.clientName} · ${actionTarget?.service} voltará para os agendamentos.`
+          : `${actionTarget?.clientName} · ${actionTarget?.service}. O registro será removido do Início e do Financeiro.`}
+        confirmLabel={actionType === 'reopen' ? 'Reabrir' : actionTarget?.status === 'completed' ? 'Excluir' : 'Cancelar agendamento'}
+        destructive={actionType === 'delete'}
+        loading={actionBusy}
+        error={actionError}
+        onCancel={() => {
+          if (!actionBusy) setActionTarget(null);
+        }}
+        onConfirm={confirmAction}
       />
     </SafeAreaView>
   );

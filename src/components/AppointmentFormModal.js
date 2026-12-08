@@ -1,38 +1,16 @@
 import React, { useEffect, useState } from 'react';
 import { Alert, Modal, Platform, StyleSheet } from 'react-native';
 import { ActivityIndicator, KeyboardAvoidingView, Pressable, SafeAreaView, ScrollView, Text, TextInput, View } from './AdaptiveUI';
+import DateTimeField from './DateTimeField';
 import { formatCurrencyInput, parseCurrencyInput, unformatCurrencyInput } from '../services/currency';
 import colors from '../theme';
 
-const paymentMethods = ['Pix', 'Dinheiro', 'Cartão de crédito', 'Cartão de débito', 'A definir'];
-
-function formatLocalDate(value) {
-  const date = value ? new Date(value) : new Date();
-  const pad = (part) => String(part).padStart(2, '0');
-  return `${pad(date.getDate())}/${pad(date.getMonth() + 1)}/${date.getFullYear()} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
-}
-
-function parseLocalDate(value) {
-  const match = /^(\d{2})\/(\d{2})\/(\d{4})\s+(\d{2}):(\d{2})$/.exec(value.trim());
-  if (!match) return null;
-  const [, dayText, monthText, yearText, hourText, minuteText] = match;
-  const day = Number(dayText);
-  const month = Number(monthText);
-  const year = Number(yearText);
-  const hour = Number(hourText);
-  const minute = Number(minuteText);
-  const date = new Date(year, month - 1, day, hour, minute);
-  if (
-    date.getFullYear() !== year || date.getMonth() !== month - 1 || date.getDate() !== day
-    || date.getHours() !== hour || date.getMinutes() !== minute
-  ) return null;
-  return date;
-}
+const paymentMethods = ['Pix', 'Dinheiro', 'Crédito', 'Débito', 'A definir'];
 
 export default function AppointmentFormModal({ visible, appointment, clients, onClose, onSave }) {
   const [clientId, setClientId] = useState('');
   const [service, setService] = useState('');
-  const [dateTime, setDateTime] = useState('');
+  const [dateTime, setDateTime] = useState(new Date());
   const [amount, setAmount] = useState('');
   const [paymentMethod, setPaymentMethod] = useState('A definir');
   const [notes, setNotes] = useState('');
@@ -43,7 +21,8 @@ export default function AppointmentFormModal({ visible, appointment, clients, on
     if (!visible) return;
     setClientId(appointment?.clientId || clients[0]?.id || '');
     setService(appointment?.service || '');
-    setDateTime(formatLocalDate(appointment?.date));
+    const savedDate = appointment?.date ? new Date(appointment.date) : new Date();
+    setDateTime(Number.isFinite(savedDate.getTime()) ? savedDate : new Date());
     const savedAmount = appointment?.amount ?? appointment?.serviceDetails?.amount;
     setAmount(formatCurrencyInput(savedAmount));
     setPaymentMethod(appointment?.paymentMethod || appointment?.serviceDetails?.paymentMethod || 'A definir');
@@ -53,7 +32,7 @@ export default function AppointmentFormModal({ visible, appointment, clients, on
 
   const submit = async () => {
     const client = clients.find((item) => item.id === clientId);
-    const date = parseLocalDate(dateTime);
+    const date = dateTime instanceof Date && Number.isFinite(dateTime.getTime()) ? dateTime : null;
     const parsedAmount = parseCurrencyInput(amount);
     if (!client) {
       setError('Selecione uma cliente antes de salvar.');
@@ -64,7 +43,7 @@ export default function AppointmentFormModal({ visible, appointment, clients, on
       return;
     }
     if (!date) {
-      setError('Confira a data e o horário. Use DD/MM/AAAA HH:mm.');
+      setError('Escolha uma data e horário válidos.');
       return;
     }
     if (!parsedAmount.valid) {
@@ -95,10 +74,6 @@ export default function AppointmentFormModal({ visible, appointment, clients, on
       setSaving(false);
     }
   };
-
-  const availablePaymentMethods = paymentMethods.includes(paymentMethod)
-    ? paymentMethods
-    : [paymentMethod, ...paymentMethods];
 
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
@@ -132,17 +107,7 @@ export default function AppointmentFormModal({ visible, appointment, clients, on
                 <Text style={styles.label}>Serviço</Text>
                 <TextInput value={service} onChangeText={setService} placeholder="Ex.: Escova" style={styles.input} placeholderTextColor={colors.muted} returnKeyType="next" />
 
-                <Text style={styles.label}>Data e horário</Text>
-                <TextInput
-                  value={dateTime}
-                  onChangeText={setDateTime}
-                  placeholder="DD/MM/AAAA HH:mm"
-                  style={styles.input}
-                  placeholderTextColor={colors.muted}
-                  keyboardType="numbers-and-punctuation"
-                  maxLength={16}
-                />
-                <Text style={styles.hint}>Exemplo: 05/12/2026 14:30</Text>
+                <DateTimeField value={dateTime} onChange={setDateTime} />
 
                 <Text style={styles.label}>Valor previsto (R$)</Text>
                 <TextInput
@@ -161,7 +126,7 @@ export default function AppointmentFormModal({ visible, appointment, clients, on
 
                 <Text style={styles.label}>Forma de pagamento</Text>
                 <View style={styles.paymentOptions}>
-                  {availablePaymentMethods.map((method) => (
+                  {paymentMethods.map((method) => (
                     <Pressable
                       key={method}
                       onPress={() => setPaymentMethod(method)}

@@ -1,20 +1,56 @@
-import React, { useState } from 'react';
-import { StyleSheet } from 'react-native';
+import React, { useEffect, useRef, useState } from 'react';
+import { Animated, StyleSheet } from 'react-native';
 import { Icon, Pressable, Text, View } from './AdaptiveUI';
 import colors, { designTokens } from '../theme';
 
 export default function QuickActionsFab({ bottomOffset, onNewAppointment, onNewClient }) {
   const [open, setOpen] = useState(false);
+  const progress = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    Animated.spring(progress, {
+      toValue: open ? 1 : 0,
+      useNativeDriver: true,
+      damping: 18,
+      stiffness: 220,
+      mass: 0.7,
+    }).start();
+  }, [open, progress]);
 
   const choose = (action) => {
     setOpen(false);
     action();
   };
 
+  const menuAnimatedStyle = {
+    opacity: progress,
+    transform: [
+      { translateY: progress.interpolate({ inputRange: [0, 1], outputRange: [12, 0] }) },
+      { scale: progress.interpolate({ inputRange: [0, 1], outputRange: [0.96, 1] }) },
+    ],
+  };
+  const iconAnimatedStyle = {
+    transform: [{ rotate: progress.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '45deg'] }) }],
+  };
+
   return (
-    <View pointerEvents="box-none" style={[styles.container, { bottom: bottomOffset }]}>
+    <View pointerEvents="box-none" style={styles.root}>
       {open && (
-        <View style={styles.menu} accessibilityRole="menu">
+        <Pressable
+          onPress={() => setOpen(false)}
+          style={styles.backdrop}
+          accessibilityRole="button"
+          accessibilityLabel="Fechar ações rápidas"
+        />
+      )}
+      <View pointerEvents="box-none" style={[styles.container, { bottom: bottomOffset }]}>
+        <Animated.View
+          pointerEvents={open ? 'auto' : 'none'}
+          accessibilityElementsHidden={!open}
+          importantForAccessibility={open ? 'auto' : 'no-hide-descendants'}
+          style={[styles.menu, menuAnimatedStyle]}
+          accessibilityRole="menu"
+        >
           <Pressable
             onPress={() => choose(onNewAppointment)}
             style={styles.menuOption}
@@ -33,8 +69,7 @@ export default function QuickActionsFab({ bottomOffset, onNewAppointment, onNewC
             <Icon name="person-add-outline" size={19} color={colors.primary} />
             <Text style={styles.menuText}>Registrar cliente</Text>
           </Pressable>
-        </View>
-      )}
+        </Animated.View>
       <Pressable
         onPress={() => setOpen((value) => !value)}
         style={styles.fab}
@@ -42,14 +77,19 @@ export default function QuickActionsFab({ bottomOffset, onNewAppointment, onNewC
         accessibilityLabel={open ? 'Fechar ações rápidas' : 'Abrir ações rápidas'}
         accessibilityState={{ expanded: open }}
       >
-        <Icon name={open ? 'close' : 'add'} size={27} color="#FFFFFF" />
+        <Animated.View style={iconAnimatedStyle}>
+          <Icon name="add" size={27} color="#FFFFFF" />
+        </Animated.View>
       </Pressable>
+      </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { position: 'absolute', right: 16, alignItems: 'flex-end', zIndex: 20 },
+  root: { ...StyleSheet.absoluteFillObject, zIndex: 20 },
+  backdrop: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(25, 16, 20, 0.12)' },
+  container: { position: 'absolute', right: 16, alignItems: 'flex-end' },
   menu: {
     minWidth: 236,
     marginBottom: 10,

@@ -9,7 +9,7 @@ import StatusBadge from '../components/StatusBadge';
 import { useSalon } from '../services/SalonContext';
 import { normalizeClientPhotos } from '../services/clientPhotos';
 import { formatCurrency } from '../services/currency';
-import { pickClientAvatar, pickClientPhoto, savePhotoToDevice, sharePhotoFile } from '../services/photoPicker';
+import { pickClientAvatar, pickClientPhotos, savePhotoToDevice, sharePhotoFile } from '../services/photoPicker';
 import colors, { designTokens } from '../theme';
 
 function Metric({ value, label }) {
@@ -73,8 +73,8 @@ function ServiceRow({ entry, onOpen, onEdit, onReopen, onDelete, busy }) {
 
 export default function ClientDetailScreen({ route, navigation }) {
   const {
-    clients, appointments, services, preferences, addClientPhoto, deleteClientPhoto,
-    updateClientPhotoService, updateClient, addClientService, updateClientService,
+    clients, appointments, services, preferences, addClientPhotos, deleteClientPhoto,
+    updateClientPhotoService, updateClientPhotoTitle, updateClient, addClientService, updateClientService,
     deleteClientService, reopenAppointment,
   } = useSalon();
   const [activeTab, setActiveTab] = useState('results');
@@ -88,6 +88,9 @@ export default function ClientDetailScreen({ route, navigation }) {
   const [deleteConfirmVisible, setDeleteConfirmVisible] = useState(false);
   const [editingService, setEditingService] = useState(false);
   const [serviceDraft, setServiceDraft] = useState('');
+  const [editingTitle, setEditingTitle] = useState(false);
+  const [titleDraft, setTitleDraft] = useState('');
+  const [serviceMonth, setServiceMonth] = useState('all');
   const [photoLoadError, setPhotoLoadError] = useState(false);
   const [avatarSource, setAvatarSource] = useState(null);
   const [avatarError, setAvatarError] = useState('');
@@ -98,7 +101,7 @@ export default function ClientDetailScreen({ route, navigation }) {
   const { height: windowHeight, width: windowWidth } = useWindowDimensions();
   const client = clients.find((item) => item.id === route.params?.clientId)
     || route.params?.client;
-  const carouselHeight = Math.min(420, Math.max(220, windowHeight * 0.42));
+  const carouselHeight = Math.min(600, Math.max(300, windowHeight * 0.58));
   const photoSize = Math.floor((windowWidth - 28 - 6) / 3);
   const photos = normalizeClientPhotos(client?.photos, client?.id)
     .sort((a, b) => {
@@ -106,9 +109,21 @@ export default function ClientDetailScreen({ route, navigation }) {
       const secondDate = Date.parse(a.date);
       return (Number.isFinite(firstDate) ? firstDate : 0) - (Number.isFinite(secondDate) ? secondDate : 0);
     });
+  const albumGroups = [];
+  const albumIndex = new Map();
+  photos.forEach((photo, index) => {
+    const key = photo.albumId || photo.id;
+    const existingIndex = albumIndex.get(key);
+    if (existingIndex === undefined) {
+      albumIndex.set(key, albumGroups.length);
+      albumGroups.push({ key, photos: [{ photo, index }] });
+    } else {
+      albumGroups[existingIndex].photos.push({ photo, index });
+    }
+  });
   const photoRows = [];
-  for (let index = 0; index < photos.length; index += 3) {
-    photoRows.push(photos.slice(index, index + 3));
+  for (let index = 0; index < albumGroups.length; index += 3) {
+    photoRows.push(albumGroups.slice(index, index + 3));
   }
   const selectedPhoto = selectedPhotoIndex === null ? null : photos[selectedPhotoIndex];
   useEffect(() => {
@@ -139,6 +154,7 @@ export default function ClientDetailScreen({ route, navigation }) {
           paymentMethod: details.paymentMethod || appointment.paymentMethod || '',
           notes: details.notes || appointment.notes || '',
         };
+
       });
     const standaloneEntries = services
       .filter((item) => item.clientId === client?.id && !item.appointmentId)
@@ -167,15 +183,29 @@ export default function ClientDetailScreen({ route, navigation }) {
     setPhotoSource(source);
     setPhotoError('');
     try {
-      const photo = await pickClientPhoto(source);
-      if (photo) {
-        await addClientPhoto(client.id, photo);
+      const photosToAdd = await pickClientPhotos(source, client.name);
+      if (photosToAdd?.length) {
+        await addClientPhotos(client.id, photosToAdd);
         setActiveTab('results');
       }
     } catch (error) {
       setPhotoError(error.message || 'Não foi possível adicionar a foto. Tente novamente.');
     } finally {
       setPhotoSource(null);
+    }
+  };
+
+  const savePhotoTitle = async () => {
+    if (!selectedPhoto) return;
+    setPhotoAction('title');
+    setPhotoActionError('');
+    try {
+      await updateClientPhotoTitle(client.id, selectedPhoto.id, titleDraft);
+      setEditingTitle(false);
+    } catch (error) {
+      setPhotoActionError(error.message || 'Não foi possível salvar o nome da foto.');
+    } finally {
+      setPhotoAction(null);
     }
   };
 
@@ -205,6 +235,7 @@ export default function ClientDetailScreen({ route, navigation }) {
     setSelectedPhotoIndex(null);
     setDeleteConfirmVisible(false);
     setEditingService(false);
+    setEditingTitle(false);
     setPhotoMenuVisible(false);
     setPhotoActionError('');
   };
@@ -336,10 +367,21 @@ export default function ClientDetailScreen({ route, navigation }) {
   const clientServiceRecords = services
     .filter((service) => service.clientId === client.id)
     .sort((a, b) => Date.parse(b.completedAt) - Date.parse(a.completedAt));
-  const items = activeTab === 'results' ? photoRows : clientServiceEntries;
+  const serviceMonths = [...new Set(clientServiceEntries.map((entry) => {
+    const date = new Date(entry.date);
+    return Number.isFinite(date.getTime()) ? `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}` : '';
+  }).filter(Boolean))].sort().reverse();
+  const visibleServiceEntries = serviceMonth === 'all'
+    ? clientServiceEntries
+    : clientServiceEntries.filter((entry) => {
+      const date = new Date(entry.date);
+      return Number.isFinite(date.getTime())
+        && `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}` === serviceMonth;
+    });
+  const items = activeTab === 'results' ? photoRows : visibleServiceEntries;
   const movePhoto = (direction) => {
     setPhotoMenuVisible(false);
-    setSelectedPhotoIndex((current) => current === null || photos.length < 2 || editingService || photoAction
+    setSelectedPhotoIndex((current) => current === null || photos.length < 2 || editingService || editingTitle || photoAction
       ? current
       : (current + direction + photos.length) % photos.length);
   };
@@ -352,7 +394,7 @@ export default function ClientDetailScreen({ route, navigation }) {
         contentContainerStyle={styles.content}
         showsVerticalScrollIndicator={false}
         data={items}
-        keyExtractor={(item) => activeTab === 'results' ? item[0].id : item.key}
+        keyExtractor={(item) => activeTab === 'results' ? item[0].key : item.key}
         ListHeaderComponent={(
           <View>
             <View style={styles.profile}>
@@ -410,6 +452,33 @@ export default function ClientDetailScreen({ route, navigation }) {
             </View>
             {activeTab === 'services' && (
               <>
+              {!!serviceMonths.length && (
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.monthFilters}>
+                  <Pressable
+                    onPress={() => setServiceMonth('all')}
+                    style={[styles.monthChip, serviceMonth === 'all' && styles.monthChipSelected]}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: serviceMonth === 'all' }}
+                  >
+                    <Text style={[styles.monthChipText, serviceMonth === 'all' && styles.monthChipTextSelected]}>Todos</Text>
+                  </Pressable>
+                  {serviceMonths.map((month) => {
+                    const [year, monthNumber] = month.split('-').map(Number);
+                    const label = new Date(year, monthNumber - 1, 1).toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' });
+                    return (
+                      <Pressable
+                        key={month}
+                        onPress={() => setServiceMonth(month)}
+                        style={[styles.monthChip, serviceMonth === month && styles.monthChipSelected]}
+                        accessibilityRole="button"
+                        accessibilityState={{ selected: serviceMonth === month }}
+                      >
+                        <Text style={[styles.monthChipText, serviceMonth === month && styles.monthChipTextSelected]}>{label}</Text>
+                      </Pressable>
+                    );
+                  })}
+                </ScrollView>
+              )}
                 <Pressable
                   onPress={() => {
                     setServiceToEdit(null);
@@ -466,13 +535,13 @@ export default function ClientDetailScreen({ route, navigation }) {
         renderItem={({ item }) => activeTab === 'results'
           ? (
             <View style={styles.gridRow}>
-              {item.map((photo) => (
+              {item.map((group) => (
                 <PhotoResultItem
-                  key={photo.id}
-                  photo={photo}
+                  key={group.key}
+                  photo={{ ...group.photos[0].photo, albumCount: group.photos.length }}
                   size={photoSize}
                   variant="grid"
-                  onPress={() => setSelectedPhotoIndex(photos.findIndex((itemPhoto) => itemPhoto.id === photo.id))}
+                  onPress={() => setSelectedPhotoIndex(group.photos[0].index)}
                 />
               ))}
             </View>
@@ -521,7 +590,7 @@ export default function ClientDetailScreen({ route, navigation }) {
                 {!!selectedPhoto && (
                   <Pressable
                     onPress={() => setPhotoMenuVisible((visible) => !visible)}
-                    disabled={Boolean(photoAction) || editingService || deleteConfirmVisible}
+                    disabled={Boolean(photoAction) || editingService || editingTitle || deleteConfirmVisible}
                     style={styles.toolbarButton}
                     accessibilityRole="button"
                     accessibilityLabel="Mais opções para esta foto"
@@ -607,8 +676,8 @@ export default function ClientDetailScreen({ route, navigation }) {
                   <View style={[styles.carousel, { height: carouselHeight }]}>
                     <Pressable
                       onPress={() => movePhoto(-1)}
-                      disabled={photos.length < 2 || editingService || Boolean(photoAction)}
-                      style={[styles.carouselButton, (photos.length < 2 || editingService || photoAction) && styles.carouselDisabled]}
+                      disabled={photos.length < 2 || editingService || editingTitle || Boolean(photoAction)}
+                      style={[styles.carouselButton, (photos.length < 2 || editingService || editingTitle || photoAction) && styles.carouselDisabled]}
                       accessibilityRole="button"
                       accessibilityLabel="Foto anterior"
                     >
@@ -631,8 +700,8 @@ export default function ClientDetailScreen({ route, navigation }) {
                     </View>
                     <Pressable
                       onPress={() => movePhoto(1)}
-                      disabled={photos.length < 2 || editingService || Boolean(photoAction)}
-                      style={[styles.carouselButton, (photos.length < 2 || editingService || photoAction) && styles.carouselDisabled]}
+                      disabled={photos.length < 2 || editingService || editingTitle || Boolean(photoAction)}
+                      style={[styles.carouselButton, (photos.length < 2 || editingService || editingTitle || photoAction) && styles.carouselDisabled]}
                       accessibilityRole="button"
                       accessibilityLabel="Próxima foto"
                     >
@@ -641,7 +710,55 @@ export default function ClientDetailScreen({ route, navigation }) {
                   </View>
                   <View style={styles.sessionDetails}>
                     <Text style={styles.photoCounter}>{selectedPhotoIndex + 1} de {photos.length} resultados</Text>
-                    <Text style={styles.sessionTitle}>{selectedPhoto.title}</Text>
+                    {editingTitle ? (
+                      <>
+                        <TextInput
+                          value={titleDraft}
+                          onChangeText={setTitleDraft}
+                          style={styles.titleInput}
+                          placeholder="Nome da foto"
+                          placeholderTextColor={colors.muted}
+                          accessibilityLabel="Editar nome da foto"
+                          maxLength={100}
+                        />
+                        <View style={styles.photoActionButtons}>
+                          <Pressable
+                            onPress={() => setEditingTitle(false)}
+                            disabled={Boolean(photoAction)}
+                            style={[styles.actionButton, styles.cancelButton]}
+                            accessibilityRole="button"
+                          >
+                            <Text style={styles.cancelButtonText}>Cancelar</Text>
+                          </Pressable>
+                          <Pressable
+                            onPress={savePhotoTitle}
+                            disabled={Boolean(photoAction)}
+                            style={[styles.actionButton, styles.saveButton]}
+                            accessibilityRole="button"
+                          >
+                            {photoAction === 'title' ? <ActivityIndicator color="#FFFFFF" /> : <Ionicons name="checkmark" size={18} color="#FFFFFF" />}
+                            <Text style={styles.saveButtonText}>{photoAction === 'title' ? 'Salvando...' : 'Salvar nome'}</Text>
+                          </Pressable>
+                        </View>
+                      </>
+                    ) : (
+                      <View style={styles.titleRow}>
+                        <Text style={styles.sessionTitle}>{selectedPhoto.title}</Text>
+                        <Pressable
+                          onPress={() => {
+                            setTitleDraft(selectedPhoto.title || '');
+                            setEditingTitle(true);
+                            setPhotoMenuVisible(false);
+                            setPhotoActionError('');
+                          }}
+                          style={styles.editTitleButton}
+                          accessibilityRole="button"
+                          accessibilityLabel="Editar nome da foto"
+                        >
+                          <Ionicons name="create-outline" size={18} color={colors.primary} />
+                        </Pressable>
+                      </View>
+                    )}
                     <Text style={styles.sessionMeta}>
                       Serviço: {selectedPhoto.service || 'Sem vínculo'}
                     </Text>
@@ -701,6 +818,27 @@ export default function ClientDetailScreen({ route, navigation }) {
                     ) : null}
                     {!!photoActionError && <Text accessibilityRole="alert" style={styles.photoActionError}>{photoActionError}</Text>}
                   </View>
+                  {selectedPhotoIndex < photos.length - 1 && (
+                    <View style={styles.photoSequence}>
+                      <Text style={styles.sequenceHeading}>Próximas fotos</Text>
+                      {photos.slice(selectedPhotoIndex + 1).map((photo, offset) => {
+                        const nextIndex = selectedPhotoIndex + offset + 1;
+                        return (
+                          <Pressable
+                            key={photo.id}
+                            onPress={() => setSelectedPhotoIndex(nextIndex)}
+                            disabled={editingService || editingTitle || Boolean(photoAction)}
+                            style={styles.sequenceItem}
+                            accessibilityRole="button"
+                            accessibilityLabel={`Abrir foto ${nextIndex + 1}: ${photo.title}`}
+                          >
+                            <Image source={{ uri: photo.image }} style={styles.sequenceImage} resizeMode="contain" />
+                            <Text style={styles.sequenceTitle} numberOfLines={1}>{photo.title}</Text>
+                          </Pressable>
+                        );
+                      })}
+                    </View>
+                  )}
                 </>
               )}
             </ScrollView>
@@ -731,10 +869,10 @@ export default function ClientDetailScreen({ route, navigation }) {
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.background },
   content: { paddingHorizontal: designTokens.spacing.md, paddingTop: designTokens.spacing.md, paddingBottom: designTokens.spacing.xl, flexGrow: 1 },
-  profile: { backgroundColor: colors.surface, borderRadius: designTokens.radii.panel, borderWidth: 1, borderColor: colors.border, padding: designTokens.spacing.lg, marginBottom: designTokens.spacing.md, ...designTokens.elevation.card },
-  profileTop: { flexDirection: 'row', alignItems: 'center', marginBottom: designTokens.spacing.md },
-  avatarButton: { width: 76, height: 76, borderRadius: 38 },
-  avatar: { width: 76, height: 76, borderRadius: 38, backgroundColor: colors.soft },
+  profile: { backgroundColor: colors.surface, borderRadius: designTokens.radii.panel, borderWidth: 1, borderColor: colors.border, padding: designTokens.spacing.md, marginBottom: designTokens.spacing.sm, ...designTokens.elevation.card },
+  profileTop: { flexDirection: 'row', alignItems: 'center', marginBottom: designTokens.spacing.sm },
+  avatarButton: { width: 64, height: 64, borderRadius: 32 },
+  avatar: { width: 64, height: 64, borderRadius: 32, backgroundColor: colors.soft },
   avatarCamera: { position: 'absolute', right: 0, bottom: 0, width: 25, height: 25, borderRadius: 13, backgroundColor: colors.primaryDark, borderWidth: 2, borderColor: colors.surface, alignItems: 'center', justifyContent: 'center' },
   avatarFallback: { alignItems: 'center', justifyContent: 'center' },
   initial: { color: colors.primary, fontWeight: '700', fontSize: 30 },
@@ -776,6 +914,11 @@ const styles = StyleSheet.create({
   serviceActionButton: { minHeight: 38, flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 10, borderRadius: designTokens.radii.control, backgroundColor: colors.soft },
   serviceActionText: { color: colors.primary, fontSize: 13, fontWeight: '700' },
   serviceDeleteText: { color: colors.danger, fontSize: 13, fontWeight: '700' },
+  monthFilters: { gap: 7, paddingBottom: 10 },
+  monthChip: { minHeight: 34, justifyContent: 'center', borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface, borderRadius: designTokens.radii.pill, paddingHorizontal: 12 },
+  monthChipSelected: { backgroundColor: colors.primaryDark, borderColor: colors.primaryDark },
+  monthChipText: { color: colors.muted, fontSize: 12, fontWeight: '700' },
+  monthChipTextSelected: { color: '#FFFFFF' },
   modalBackdrop: { flex: 1, backgroundColor: 'rgba(25, 16, 20, 0.96)' },
   modalContent: { flex: 1, paddingHorizontal: 16 },
   photoKeyboard: { flex: 1 },
@@ -794,8 +937,16 @@ const styles = StyleSheet.create({
   modalImageFallback: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 8, padding: 18 },
   modalImageFallbackText: { color: '#FFFFFF', fontSize: 14, textAlign: 'center' },
   sessionDetails: { backgroundColor: colors.surface, borderRadius: designTokens.radii.card, padding: designTokens.spacing.lg, marginTop: designTokens.spacing.md, ...designTokens.elevation.card },
+  photoSequence: { gap: 12, marginTop: designTokens.spacing.md },
+  sequenceHeading: { color: '#FFFFFF', fontSize: 15, fontWeight: '800' },
+  sequenceItem: { overflow: 'hidden', borderRadius: designTokens.radii.card, backgroundColor: colors.surface },
+  sequenceImage: { width: '100%', height: 300, backgroundColor: '#171316' },
+  sequenceTitle: { color: colors.ink, fontSize: 14, fontWeight: '700', padding: 11 },
   photoCounter: { color: colors.primary, fontSize: 13, fontWeight: '800', marginBottom: 5 },
+  titleRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   sessionTitle: { color: colors.ink, fontWeight: '800', fontSize: 20 },
+  titleInput: { minHeight: 46, borderWidth: 1, borderColor: colors.border, borderRadius: 10, paddingHorizontal: 11, color: colors.ink, fontSize: 16 },
+  editTitleButton: { width: 38, height: 38, alignItems: 'center', justifyContent: 'center', borderRadius: 10, backgroundColor: colors.soft },
   sessionMeta: { color: colors.muted, fontSize: 15, marginTop: 7 },
   photoActionButtons: { flexDirection: 'row', flexWrap: 'nowrap', gap: 8, marginTop: 10 },
   actionButton: { flex: 1, minWidth: 0, minHeight: 48, borderRadius: 10, flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 6, paddingHorizontal: 6 },

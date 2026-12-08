@@ -1,5 +1,6 @@
 import React, { useMemo } from 'react';
 import { StyleSheet } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Icon as Ionicons, Pressable, SafeAreaView, ScrollView, Text, View } from '../components/AdaptiveUI';
 import EmptyState from '../components/EmptyState';
 import { useSalon } from '../services/SalonContext';
@@ -50,6 +51,7 @@ function CalendarFeature({ monthEvents, nextEvent, monthLabel, onPress }) {
 
 export default function HomeScreen({ navigation }) {
   const { appointments, services, preferences } = useSalon();
+  const insets = useSafeAreaInsets();
   const today = new Date();
   const year = today.getFullYear();
   const month = today.getMonth();
@@ -88,7 +90,7 @@ export default function HomeScreen({ navigation }) {
 
   return (
     <SafeAreaView style={styles.screen} edges={['top']}>
-      <ScrollView contentContainerStyle={styles.content}>
+      <ScrollView contentContainerStyle={[styles.content, { paddingBottom: Math.max(112, insets.bottom + 136) }]}>
         <View style={styles.heading}>
           <View style={styles.headingCopy}>
             <Text style={styles.eyebrow}>{preferences.salonName}</Text>

@@ -12,6 +12,15 @@ function normalizeText(value) {
     .toLocaleLowerCase('pt-BR');
 }
 
+function normalizePaymentMethod(value) {
+  const normalized = normalizeText(value);
+  if (normalized === 'pix') return 'Pix';
+  if (normalized === 'dinheiro' || normalized === 'cash') return 'Dinheiro';
+  if (['credito', 'cartao credito', 'cartao de credito', 'credit card'].includes(normalized)) return 'Crédito';
+  if (['debito', 'cartao debito', 'cartao de debito', 'debit card'].includes(normalized)) return 'Débito';
+  return 'A definir';
+}
+
 function hasConfirmedPaymentMethod(value) {
   return typeof value === 'string'
     && Boolean(value.trim())
@@ -46,7 +55,9 @@ function serviceDetailsFrom(record = {}) {
     amount: toCurrencyNumber(record.amount),
     amountPaid: toCurrencyNumber(record.amountPaid),
     durationMinutes: safeNumber(record.durationMinutes, { integer: true }),
-    paymentMethod: typeof record.paymentMethod === 'string' ? record.paymentMethod : '',
+    paymentMethod: typeof record.paymentMethod === 'string' && record.paymentMethod.trim()
+      ? normalizePaymentMethod(record.paymentMethod)
+      : '',
     notes: typeof record.notes === 'string' ? record.notes : '',
   };
 }
@@ -166,9 +177,7 @@ export function normalizeSalonData(input) {
         status: statusValue(appointment.status),
         notes: typeof appointment.notes === 'string' ? appointment.notes : '',
         amount: toCurrencyNumber(appointment.amount) ?? serviceDetails?.amount ?? null,
-        paymentMethod: typeof appointment.paymentMethod === 'string' && appointment.paymentMethod.trim()
-          ? appointment.paymentMethod.trim()
-          : serviceDetails?.paymentMethod || 'A definir',
+        paymentMethod: normalizePaymentMethod(appointment.paymentMethod || serviceDetails?.paymentMethod),
         serviceDetails,
       };
     });

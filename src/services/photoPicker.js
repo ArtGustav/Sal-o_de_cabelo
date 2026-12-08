@@ -29,7 +29,7 @@ async function copyToAppStorage(asset) {
   }
 }
 
-async function selectPhotoAsset(source) {
+async function selectPhotoAssets(source) {
   let permission;
   try {
     permission = source === 'camera'
@@ -52,7 +52,12 @@ async function selectPhotoAsset(source) {
   try {
     result = source === 'camera'
       ? await ImagePicker.launchCameraAsync({ mediaTypes: ['images'], quality: 0.85 })
-      : await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.85, allowsMultipleSelection: false });
+      : await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ['images'],
+        quality: 0.85,
+        allowsMultipleSelection: true,
+        selectionLimit: 20,
+      });
   } catch {
     if (source === 'camera') {
       throw new Error('Não foi possível abrir a câmera neste dispositivo. Se estiver usando um emulador sem câmera ativa, escolha uma foto pela galeria.');
@@ -61,30 +66,37 @@ async function selectPhotoAsset(source) {
   }
 
   if (result.canceled) return null;
-  const asset = result.assets?.[0];
-  if (!asset?.uri) {
+  const assets = result.assets?.filter((asset) => typeof asset?.uri === 'string' && asset.uri.trim()) || [];
+  if (!assets.length) {
     throw new Error('Não foi possível ler a foto selecionada. Escolha outra imagem e tente novamente.');
   }
 
-  return asset;
+  return assets;
 }
 
-export async function pickClientPhoto(source) {
-  const asset = await selectPhotoAsset(source);
-  const image = await copyToAppStorage(asset);
-  const fileTitle = asset.fileName?.replace(/\.[^.]+$/, '').trim();
-  return {
-    id: `photo-${Date.now()}-${Math.round(Math.random() * 1_000_000)}`,
-    image,
-    title: fileTitle || 'Resultado da sessão',
-    service: '',
-    date: new Date().toISOString(),
-  };
+export async function pickClientPhotos(source, clientName) {
+  const assets = await selectPhotoAssets(source);
+  if (!assets) return null;
+  const date = new Date();
+  const dateLabel = `${String(date.getDate()).padStart(2, '0')}-${String(date.getMonth() + 1).padStart(2, '0')}-${date.getFullYear()}`;
+  const albumId = `album-${date.getTime()}-${Math.round(Math.random() * 1_000_000)}`;
+  return Promise.all(assets.map(async (asset, index) => {
+    const image = await copyToAppStorage(asset);
+    return {
+      id: `photo-${date.getTime()}-${index}-${Math.round(Math.random() * 1_000_000)}`,
+      image,
+      title: `Registro - ${clientName} - ${dateLabel}`,
+      service: '',
+      date: date.toISOString(),
+      albumId,
+    };
+  }));
 }
 
 export async function pickClientAvatar(source) {
-  const asset = await selectPhotoAsset(source);
-  return copyToAppStorage(asset);
+  const assets = await selectPhotoAssets(source);
+  const asset = assets?.[0];
+  return asset ? copyToAppStorage(asset) : null;
 }
 
 async function getLocalPhotoUri(uri) {

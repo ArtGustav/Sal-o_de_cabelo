@@ -376,6 +376,26 @@ export function SalonProvider({ children }) {
     });
   }, [commit, data]);
 
+  const addClientPhotos = useCallback(async (clientId, photos) => {
+    const client = data.clients.find((item) => item.id === clientId);
+    if (!client) throw new Error('Cliente não encontrada para salvar as fotos.');
+    if (!Array.isArray(photos) || photos.length === 0) return;
+    const newPhotos = normalizeClientPhotos(photos.map((photo) => ({ ...photo, clientId })), clientId);
+    if (newPhotos.length !== photos.length) {
+      throw new Error('Uma ou mais fotos selecionadas não possuem um endereço de imagem válido.');
+    }
+    const savedPhotos = normalizeClientPhotos([
+      ...(Array.isArray(client.photos) ? client.photos : []),
+      ...newPhotos,
+    ], clientId);
+    await commit({
+      ...data,
+      clients: data.clients.map((item) => item.id === clientId
+        ? { ...item, photos: savedPhotos }
+        : item),
+    });
+  }, [commit, data]);
+
   const deleteClientPhoto = useCallback(async (clientId, photoId) => {
     const client = data.clients.find((item) => item.id === clientId);
     if (!client) throw new Error('Cliente não encontrada para excluir a foto.');
@@ -430,6 +450,28 @@ export function SalonProvider({ children }) {
       services: generatedPhotoService && generatedPhotoService.id !== service?.id
         ? data.services.filter((item) => item.id !== generatedPhotoService.id)
         : data.services,
+    });
+  }, [commit, data]);
+
+  const updateClientPhotoTitle = useCallback(async (clientId, photoId, title) => {
+    const client = data.clients.find((item) => item.id === clientId);
+    if (!client) throw new Error('Cliente não encontrada para editar a foto.');
+    const normalizedTitle = typeof title === 'string' ? title.trim() : '';
+    if (!normalizedTitle) throw new Error('Informe um nome para esta foto.');
+    const photos = normalizeClientPhotos(client.photos, clientId);
+    if (!photos.some((photo) => photo.id === photoId)) {
+      throw new Error('Foto não encontrada no histórico da cliente.');
+    }
+    await commit({
+      ...data,
+      clients: data.clients.map((item) => item.id === clientId
+        ? {
+          ...item,
+          photos: photos.map((photo) => photo.id === photoId
+            ? { ...photo, title: normalizedTitle }
+            : photo),
+        }
+        : item),
     });
   }, [commit, data]);
 
@@ -605,12 +647,12 @@ export function SalonProvider({ children }) {
 
   const value = useMemo(() => ({
     ...data, loading, error, addAppointment, updateAppointment, completeAppointment, reopenAppointment, deleteAppointment,
-    enableAppointmentReminders, markAppointmentConfirmed, addClient, addClientPhoto, deleteClientPhoto,
-    updateClientPhotoService, addClientService, updateClientService, deleteClientService,
+    enableAppointmentReminders, markAppointmentConfirmed, addClient, addClientPhoto, addClientPhotos, deleteClientPhoto,
+    updateClientPhotoService, updateClientPhotoTitle, addClientService, updateClientService, deleteClientService,
     updateClient, updatePreferences, restoreDemoData, clearAppointmentsAndServices,
   }), [data, loading, error, addAppointment, updateAppointment, completeAppointment, reopenAppointment, deleteAppointment,
-    enableAppointmentReminders, markAppointmentConfirmed, addClient, addClientPhoto, deleteClientPhoto,
-    updateClientPhotoService, addClientService, updateClientService, deleteClientService,
+    enableAppointmentReminders, markAppointmentConfirmed, addClient, addClientPhoto, addClientPhotos, deleteClientPhoto,
+    updateClientPhotoService, updateClientPhotoTitle, addClientService, updateClientService, deleteClientService,
     updateClient, updatePreferences, restoreDemoData, clearAppointmentsAndServices]);
 
   return <SalonContext.Provider value={value}>{children}</SalonContext.Provider>;

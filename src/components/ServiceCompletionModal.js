@@ -4,7 +4,7 @@ import { ActivityIndicator, Icon as Ionicons, KeyboardAvoidingView, Pressable, S
 import { formatCurrencyInput, parseCurrencyInput, unformatCurrencyInput } from '../services/currency';
 import colors from '../theme';
 
-const paymentMethods = ['Pix', 'Dinheiro', 'Cartão de crédito', 'Cartão de débito', 'A definir'];
+const paymentMethods = ['Pix', 'Dinheiro', 'Crédito', 'Débito', 'A definir'];
 
 export default function ServiceCompletionModal({ visible, appointment, onClose, onSave }) {
   const [amount, setAmount] = useState('');
@@ -12,7 +12,7 @@ export default function ServiceCompletionModal({ visible, appointment, onClose, 
   const [amountPaidEdited, setAmountPaidEdited] = useState(false);
   const [durationMinutes, setDurationMinutes] = useState('');
   const [notes, setNotes] = useState('');
-  const [paymentMethod, setPaymentMethod] = useState('');
+  const [paymentMethod, setPaymentMethod] = useState('A definir');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
 
@@ -82,10 +82,6 @@ export default function ServiceCompletionModal({ visible, appointment, onClose, 
     setAmountPaid(value);
   };
 
-  const availablePaymentMethods = paymentMethods.includes(paymentMethod)
-    ? paymentMethods
-    : [paymentMethod, ...paymentMethods];
-
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
       <View style={styles.backdrop}>
@@ -112,7 +108,7 @@ export default function ServiceCompletionModal({ visible, appointment, onClose, 
                 <TextInput value={durationMinutes} onChangeText={setDurationMinutes} style={styles.input} keyboardType="number-pad" placeholder="Ex.: 60" placeholderTextColor={colors.muted} accessibilityLabel="Duração do serviço em minutos" />
                 <Text style={styles.label}>Forma de pagamento</Text>
                 <View style={styles.options}>
-                  {availablePaymentMethods.map((method) => (
+                  {paymentMethods.map((method) => (
                     <Pressable
                       key={method}
                       onPress={() => setPaymentMethod(method)}

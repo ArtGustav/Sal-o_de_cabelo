@@ -6,7 +6,7 @@ import * as NavigationBar from 'expo-navigation-bar';
 import * as Notifications from 'expo-notifications';
 import { StatusBar } from 'expo-status-bar';
 import { Platform, StyleSheet } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { SafeAreaProvider, initialWindowMetrics, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ActivityIndicator, Icon, Text, View } from './src/components/AdaptiveUI';
 import QuickActionsFab from './src/components/QuickActionsFab';
 import { SalonProvider, useSalon } from './src/services/SalonContext';
@@ -72,6 +72,7 @@ function NotificationResponseBridge() {
 function MainTabs({ navigation }) {
   const { colors, fontScale, largeTargets } = useAppearance();
   const insets = useSafeAreaInsets();
+  const tabBarContentHeight = largeTargets ? 72 : 60;
   const [quickActionsVisible, setQuickActionsVisible] = useState(true);
   const openQuickAction = (screen, quickAction) => {
     navigation.navigate('Início', {
@@ -92,10 +93,12 @@ function MainTabs({ navigation }) {
           tabBarActiveTintColor: colors.primary,
           tabBarInactiveTintColor: colors.muted,
           tabBarStyle: {
+            height: tabBarContentHeight + insets.bottom,
             backgroundColor: colors.surface,
             borderTopColor: colors.border,
             borderTopWidth: StyleSheet.hairlineWidth,
             paddingTop: 4,
+            paddingBottom: Math.max(insets.bottom, 8),
             shadowColor: colors.ink,
             shadowOffset: { width: 0, height: -4 },
             shadowOpacity: 0.07,
@@ -253,11 +256,13 @@ function AppStatusBar() {
 
 export default function App() {
   return (
-    <SalonProvider>
-      <AppStatusBar />
-      <NotificationResponseBridge />
-      <RootNavigator />
-    </SalonProvider>
+    <SafeAreaProvider initialMetrics={initialWindowMetrics}>
+      <SalonProvider>
+        <AppStatusBar />
+        <NotificationResponseBridge />
+        <RootNavigator />
+      </SalonProvider>
+    </SafeAreaProvider>
   );
 }
 

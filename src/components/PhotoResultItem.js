@@ -31,6 +31,12 @@ export default function PhotoResultItem({ photo, variant = 'card', onPress, size
             onError={() => setImageFailed(true)}
           />
         )}
+        {photo.albumCount > 1 && (
+          <View style={styles.albumBadge} accessibilityLabel={`${photo.albumCount} fotos neste álbum`}>
+            <Icon name="copy-outline" size={13} color="#FFFFFF" />
+            <Text style={styles.albumCount}>{photo.albumCount}</Text>
+          </View>
+        )}
       </Pressable>
     );
   }
@@ -57,6 +63,8 @@ const styles = StyleSheet.create({
   gridItem: { aspectRatio: 1, marginBottom: 3, backgroundColor: colors.soft, overflow: 'hidden' },
   gridImage: { width: '100%', height: '100%' },
   gridFallback: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 8, backgroundColor: colors.soft },
+  albumBadge: { position: 'absolute', top: 6, right: 6, minWidth: 28, height: 24, borderRadius: 8, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 3, paddingHorizontal: 5, backgroundColor: 'rgba(25, 16, 20, 0.72)' },
+  albumCount: { color: '#FFFFFF', fontSize: 11, fontWeight: '800' },
   imageFallback: { height: 180, alignItems: 'center', justifyContent: 'center', gap: 7, backgroundColor: colors.soft },
   fallbackText: { color: colors.muted, fontSize: 12, textAlign: 'center' },
   card: { backgroundColor: colors.surface, borderRadius: 14, overflow: 'hidden', marginBottom: 10, borderWidth: 1, borderColor: colors.border },
