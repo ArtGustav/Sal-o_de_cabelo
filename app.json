@@ -4,13 +4,20 @@
     "slug": "salao-ia-secretaria",
     "version": "1.0.0",
     "orientation": "portrait",
-    "userInterfaceStyle": "light",
+    "userInterfaceStyle": "automatic",
+    "icon": "./assets/brand-logo.png",
     "android": {
       "package": "com.artgustav.salaodecabeloia",
-      "softwareKeyboardLayoutMode": "resize"
+      "softwareKeyboardLayoutMode": "resize",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/brand-logo.png",
+        "backgroundColor": "#050505"
+      }
     },
     "splash": {
-      "backgroundColor": "#FFF8F5"
+      "image": "./assets/brand-logo.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#050505"
     },
     "assetBundlePatterns": [
       "**/*"

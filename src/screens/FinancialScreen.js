@@ -3,8 +3,10 @@ import { Platform, StyleSheet } from 'react-native';
 import * as Print from 'expo-print';
 import * as Sharing from 'expo-sharing';
 import { ActivityIndicator, Icon as Ionicons, Pressable, SafeAreaView, ScrollView, Text, View } from '../components/AdaptiveUI';
+import ClientAvatar from '../components/ClientAvatar';
 import EmptyState from '../components/EmptyState';
 import { useSalon } from '../services/SalonContext';
+import { useAppearance } from '../services/AppearanceContext';
 import {
   formatCurrency,
   formatPeriodLabel,
@@ -47,6 +49,7 @@ function reportDateLabel(date) {
 
 export default function FinancialScreen() {
   const { services, appointments, clients, preferences } = useSalon();
+  const { colors: palette } = useAppearance();
   const [period, setPeriod] = useState('month');
   const [anchorDate, setAnchorDate] = useState(() => new Date());
   const [exporting, setExporting] = useState(false);
@@ -57,6 +60,7 @@ export default function FinancialScreen() {
     () => getFinancialRecords(services, new Map(appointments.map((item) => [item.id, item])), range)
       .map((service) => ({
         ...service,
+        client: clientsById.get(service.clientId),
         clientName: clientsById.get(service.clientId)?.name || service.clientName || 'Cliente',
       })),
     [services, appointments, range, clientsById],
@@ -107,17 +111,17 @@ export default function FinancialScreen() {
           <meta charset="utf-8">
           <meta name="viewport" content="width=device-width, initial-scale=1">
           <style>
-            body { font-family: Arial, sans-serif; color: #2C2023; padding: 28px; }
-            h1 { color: #682D39; margin-bottom: 4px; }
-            h2 { color: #682D39; font-size: 17px; margin: 24px 0 8px; }
-            p { color: #786A6D; margin-top: 0; }
-            .summary { border: 1px solid #E9DEDC; border-radius: 10px; padding: 14px; margin: 18px 0; }
+            body { font-family: Arial, sans-serif; color: #302717; padding: 28px; }
+            h1 { color: ${palette.primaryDark}; margin-bottom: 4px; }
+            h2 { color: ${palette.primaryDark}; font-size: 17px; margin: 24px 0 8px; }
+            p { color: #655638; margin-top: 0; }
+            .summary { border: 1px solid #D8C8A3; border-radius: 10px; padding: 14px; margin: 18px 0; }
             .total { color: #376649; font-size: 24px; font-weight: bold; }
             table { border-collapse: collapse; width: 100%; font-size: 11px; }
-            th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid #E9DEDC; }
-            th { background: #F3E3E1; color: #682D39; }
+            th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid #D8C8A3; }
+            th { background: #F3E9D1; color: ${palette.primaryDark}; }
             .money { text-align: right; white-space: nowrap; }
-            .empty { color: #786A6D; font-style: italic; }
+            .empty { color: #655638; font-style: italic; }
           </style>
         </head>
         <body>
@@ -258,7 +262,7 @@ export default function FinancialScreen() {
             const amount = service.paidAmount;
             return (
               <View key={service.id} style={styles.recordRow}>
-                <View style={styles.recordIcon}><Ionicons name="checkmark" size={16} color={colors.primary} /></View>
+                <ClientAvatar client={service.client} name={service.clientName} size={38} />
                 <View style={styles.recordCopy}>
                   <Text style={styles.recordName} numberOfLines={1}>{service.name || 'Serviço'}</Text>
                   <Text style={styles.recordMeta} numberOfLines={1}>
@@ -266,7 +270,7 @@ export default function FinancialScreen() {
                     {service.paymentMethod ? ` · ${service.paymentMethod}` : ''}
                   </Text>
                 </View>
-                <Text style={[styles.recordAmount, amount === null && styles.notPaid]}>{amount === null ? '—' : formatCurrency(amount)}</Text>
+                <Text style={[styles.recordAmount, amount === null && styles.notPaid]} numberOfLines={1}>{amount === null ? '—' : formatCurrency(amount)}</Text>
               </View>
             );
           })}
@@ -312,11 +316,10 @@ const styles = StyleSheet.create({
   barFill: { height: '100%', borderRadius: 4, backgroundColor: colors.primary },
   serviceBar: { backgroundColor: colors.success },
   breakdownCount: { color: colors.muted, fontSize: 11, marginTop: 4 },
-  recordRow: { minHeight: 63, flexDirection: 'row', alignItems: 'center', gap: 9, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, borderRadius: 12, paddingHorizontal: 10, marginBottom: 7 },
-  recordIcon: { width: 30, height: 30, borderRadius: 10, backgroundColor: colors.soft, alignItems: 'center', justifyContent: 'center' },
-  recordCopy: { flex: 1 },
-  recordName: { color: colors.ink, fontSize: 13, fontWeight: '700' },
+  recordRow: { minHeight: 66, flexDirection: 'row', alignItems: 'center', gap: 9, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, borderRadius: 12, paddingHorizontal: 10, marginBottom: 7 },
+  recordCopy: { flex: 1, minWidth: 0 },
+  recordName: { color: colors.ink, fontSize: 14, fontWeight: '800' },
   recordMeta: { color: colors.muted, fontSize: 11, marginTop: 3 },
-  recordAmount: { color: colors.success, fontSize: 12, fontWeight: '800' },
+  recordAmount: { flexShrink: 1, color: colors.success, fontSize: 12, fontWeight: '800', textAlign: 'right' },
   notPaid: { color: colors.muted, fontWeight: '600' },
 });

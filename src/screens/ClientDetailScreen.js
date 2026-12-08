@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Alert, Modal, Platform, Share, StyleSheet, useWindowDimensions } from 'react-native';
 import { ActivityIndicator, FlatList, Icon as Ionicons, Image, KeyboardAvoidingView, Pressable, SafeAreaView, ScrollView, Text, View } from '../components/AdaptiveUI';
+import ClientAvatar from '../components/ClientAvatar';
 import ClientEditModal from '../components/ClientEditModal';
 import ClientServiceModal from '../components/ClientServiceModal';
 import EmptyState from '../components/EmptyState';
@@ -26,7 +27,7 @@ function formatBirthday(value) {
   return match ? `${match[3]}/${match[2]}/${match[1]}` : value;
 }
 
-function ServiceRow({ entry, onOpen, onEdit, onReopen, onDelete, busy }) {
+function ServiceRow({ entry, client, onOpen, onEdit, onReopen, onDelete, busy }) {
   const date = new Date(entry.date);
   const details = [
     entry.amount != null ? `Valor ${formatCurrency(entry.amount)}` : '',
@@ -38,7 +39,11 @@ function ServiceRow({ entry, onOpen, onEdit, onReopen, onDelete, busy }) {
     <View style={styles.serviceRow}>
       <Pressable onPress={onOpen} style={styles.serviceMain} accessibilityRole="button">
         <View style={styles.serviceTopRow}>
-          <Text style={styles.serviceName} numberOfLines={1}>{entry.name}</Text>
+          <ClientAvatar client={client} name={client?.name} size={36} />
+          <View style={styles.serviceHeadingCopy}>
+            <Text style={styles.serviceName} numberOfLines={1}>{entry.name || 'Serviço'}</Text>
+            <Text style={styles.serviceClient} numberOfLines={1}>{client?.name || 'Cliente'}</Text>
+          </View>
           <StatusBadge status={entry.status} />
         </View>
         <Text style={styles.serviceDate}>
@@ -549,6 +554,7 @@ export default function ClientDetailScreen({ route, navigation }) {
           : (
             <ServiceRow
               entry={item}
+              client={client}
               onOpen={() => openServiceDetails(item)}
               onEdit={() => editServiceEntry(item)}
               onReopen={() => revertServiceEntry(item)}
@@ -906,7 +912,9 @@ const styles = StyleSheet.create({
   serviceRow: { backgroundColor: colors.surface, borderRadius: designTokens.radii.card, borderWidth: 1, borderColor: colors.border, padding: designTokens.spacing.md, marginBottom: designTokens.spacing.sm, ...designTokens.elevation.card },
   serviceMain: { width: '100%' },
   serviceTopRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 7 },
+  serviceHeadingCopy: { flex: 1, minWidth: 0 },
   serviceName: { flex: 1, minWidth: 0, color: colors.ink, fontWeight: '700', fontSize: 16 },
+  serviceClient: { color: colors.muted, fontSize: 11, marginTop: 2 },
   serviceDate: { color: colors.muted, fontSize: 13, marginTop: 3 },
   serviceDetails: { color: colors.primary, fontSize: 13, fontWeight: '700', marginTop: 5 },
   serviceNotes: { color: colors.ink, fontSize: 13, lineHeight: 18, marginTop: 4 },

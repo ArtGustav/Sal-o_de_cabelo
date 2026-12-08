@@ -2,6 +2,7 @@ import React, { useMemo } from 'react';
 import { StyleSheet } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Icon as Ionicons, Pressable, SafeAreaView, ScrollView, Text, View } from '../components/AdaptiveUI';
+import ClientAvatar from '../components/ClientAvatar';
 import EmptyState from '../components/EmptyState';
 import { useSalon } from '../services/SalonContext';
 import { formatCurrency, getDateKey, getFinancialRecords } from '../services/financialReports';
@@ -50,7 +51,7 @@ function CalendarFeature({ monthEvents, nextEvent, monthLabel, onPress }) {
 }
 
 export default function HomeScreen({ navigation }) {
-  const { appointments, services, preferences } = useSalon();
+  const { appointments, services, clients, preferences } = useSalon();
   const insets = useSafeAreaInsets();
   const today = new Date();
   const year = today.getFullYear();
@@ -71,6 +72,7 @@ export default function HomeScreen({ navigation }) {
   ));
   const monthLabel = today.toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' });
   const appointmentsById = useMemo(() => new Map(appointments.map((item) => [item.id, item])), [appointments]);
+  const clientsById = useMemo(() => new Map(clients.map((client) => [client.id, client])), [clients]);
   const todayAppointments = useMemo(() => appointments
     .filter((appointment) => getDateKey(new Date(appointment.date)) === todayKey)
     .sort((a, b) => new Date(a.date) - new Date(b.date)), [appointments, todayKey]);
@@ -97,7 +99,6 @@ export default function HomeScreen({ navigation }) {
             <Text style={styles.title}>{greeting}!</Text>
             <Text style={styles.dateText}>{today.toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' })}</Text>
           </View>
-          <View style={styles.logo}><Ionicons name="sparkles" size={23} color="#FFFFFF" /></View>
         </View>
 
         <View style={styles.summaryRow}>
@@ -152,14 +153,18 @@ export default function HomeScreen({ navigation }) {
             <EmptyState compact title="Nenhum pagamento registrado" message="Informe o valor ao concluir um atendimento." />
           ) : recentPayments.map((payment, index) => (
             <View key={payment.id} style={[styles.paymentRow, index > 0 && styles.paymentDivider]}>
-              <View style={styles.paymentIcon}><Ionicons name="checkmark" size={16} color={colors.success} /></View>
+              <ClientAvatar
+                client={clientsById.get(payment.clientId)}
+                name={payment.clientName}
+                size={40}
+              />
               <View style={styles.paymentCopy}>
-                <Text style={styles.paymentClient} numberOfLines={1}>{payment.clientName || 'Cliente'}</Text>
-                <Text style={styles.paymentService} numberOfLines={1}>
-                  {payment.name} · {payment.reportDate.toLocaleDateString('pt-BR', { day: '2-digit', month: 'short' })}
+                <Text style={styles.paymentService} numberOfLines={1}>{payment.name || 'Serviço'}</Text>
+                <Text style={styles.paymentClient} numberOfLines={1}>
+                  {payment.clientName || 'Cliente'} · {payment.reportDate.toLocaleDateString('pt-BR', { day: '2-digit', month: 'short' })}
                 </Text>
               </View>
-              <Text style={styles.paymentAmount}>{formatCurrency(payment.paidAmount)}</Text>
+              <Text style={styles.paymentAmount} numberOfLines={1}>{formatCurrency(payment.paidAmount)}</Text>
             </View>
           ))}
         </View>
@@ -171,12 +176,11 @@ export default function HomeScreen({ navigation }) {
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.background },
   content: { padding: designTokens.spacing.lg, paddingBottom: 112 },
-  heading: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: designTokens.spacing.lg },
-  headingCopy: { flex: 1, paddingRight: 12 },
+  heading: { flexDirection: 'row', alignItems: 'center', marginBottom: designTokens.spacing.lg },
+  headingCopy: { flex: 1 },
   eyebrow: { color: colors.primary, fontSize: 13, fontWeight: '800', letterSpacing: 0.5 },
   title: { color: colors.ink, fontSize: 28, lineHeight: 34, fontWeight: '800', marginTop: 2 },
   dateText: { color: colors.muted, fontSize: 14, marginTop: 3, textTransform: 'capitalize' },
-  logo: { width: 48, height: 48, borderRadius: 16, backgroundColor: colors.primaryDark, alignItems: 'center', justifyContent: 'center' },
   summaryRow: { flexDirection: 'row', gap: designTokens.spacing.sm, marginBottom: designTokens.spacing.md },
   summaryCard: { flex: 1, minHeight: 144, padding: designTokens.spacing.md, borderRadius: designTokens.radii.card, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, ...designTokens.elevation.card },
   primarySummary: { backgroundColor: colors.primaryDark, borderColor: colors.primaryDark },
@@ -222,11 +226,10 @@ const styles = StyleSheet.create({
   shortcutTitle: { color: colors.ink, fontSize: 14, fontWeight: '700' },
   shortcutDescription: { color: colors.muted, fontSize: 12, marginTop: 3 },
   paymentsCard: { backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, borderRadius: designTokens.radii.card, paddingHorizontal: designTokens.spacing.md, ...designTokens.elevation.card },
-  paymentRow: { minHeight: 64, flexDirection: 'row', alignItems: 'center', gap: 9 },
+  paymentRow: { minHeight: 68, flexDirection: 'row', alignItems: 'center', gap: 9 },
   paymentDivider: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
-  paymentIcon: { width: 30, height: 30, borderRadius: 10, backgroundColor: colors.soft, alignItems: 'center', justifyContent: 'center' },
-  paymentCopy: { flex: 1 },
-  paymentClient: { color: colors.ink, fontSize: 13, fontWeight: '700' },
-  paymentService: { color: colors.muted, fontSize: 12, marginTop: 3 },
-  paymentAmount: { color: colors.success, fontSize: 13, fontWeight: '800' },
+  paymentCopy: { flex: 1, minWidth: 0 },
+  paymentClient: { color: colors.muted, fontSize: 11, marginTop: 3 },
+  paymentService: { color: colors.ink, fontSize: 13, fontWeight: '800' },
+  paymentAmount: { flexShrink: 1, color: colors.success, fontSize: 12, fontWeight: '800', textAlign: 'right' },
 });

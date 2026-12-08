@@ -3,6 +3,7 @@ import { DateTimePickerAndroid } from '@react-native-community/datetimepicker';
 import DateTimePicker from '@react-native-community/datetimepicker';
 import { Platform, StyleSheet } from 'react-native';
 import { Icon, Pressable, Text, View } from './AdaptiveUI';
+import { useAppearance } from '../services/AppearanceContext';
 import colors from '../theme';
 
 function formatDate(value) {
@@ -24,6 +25,7 @@ function combineDateAndTime(current, selected, mode) {
 }
 
 export default function DateTimeField({ value, onChange, label = 'Data e horário' }) {
+  const { colors: palette, effectiveTheme } = useAppearance();
   const [iosMode, setIosMode] = useState(null);
   const currentValue = value instanceof Date && Number.isFinite(value.getTime()) ? value : new Date();
 
@@ -61,7 +63,7 @@ export default function DateTimeField({ value, onChange, label = 'Data e horári
           accessibilityRole="button"
           accessibilityLabel={`${label}: ${formatDate(currentValue)}. Alterar data`}
         >
-          <Icon name="calendar-outline" size={18} color={colors.primary} />
+          <Icon name="calendar-outline" size={18} color={palette.primary} />
           <Text style={styles.value} numberOfLines={1}>{formatDate(currentValue)}</Text>
         </Pressable>
         <Pressable
@@ -70,7 +72,7 @@ export default function DateTimeField({ value, onChange, label = 'Data e horári
           accessibilityRole="button"
           accessibilityLabel={`${label}: ${formatTime(currentValue)}. Alterar horário`}
         >
-          <Icon name="time-outline" size={18} color={colors.primary} />
+          <Icon name="time-outline" size={18} color={palette.primary} />
           <Text style={styles.value}>{formatTime(currentValue)}</Text>
         </Pressable>
       </View>
@@ -88,7 +90,9 @@ export default function DateTimeField({ value, onChange, label = 'Data e horári
             display="spinner"
             locale="pt-BR"
             onChange={updateIosPicker}
-            textColor={colors.ink}
+            textColor={palette.ink}
+            accentColor={palette.accent}
+            themeVariant={effectiveTheme === 'dark' || effectiveTheme === 'gold' ? 'dark' : 'light'}
           />
         </View>
       )}

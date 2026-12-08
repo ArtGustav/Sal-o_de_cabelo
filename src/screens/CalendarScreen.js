@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { StyleSheet } from 'react-native';
 import { FlatList, Icon as Ionicons, Pressable, SafeAreaView, Text, View } from '../components/AdaptiveUI';
+import ClientAvatar from '../components/ClientAvatar';
 import EmptyState from '../components/EmptyState';
 import StatusBadge from '../components/StatusBadge';
 import { useSalon } from '../services/SalonContext';
@@ -15,7 +16,7 @@ function localDateKey(value) {
   return Number.isFinite(date.getTime()) ? getDateKey(date) : '';
 }
 
-function AppointmentEvent({ item, service, clientName, onPress }) {
+function AppointmentEvent({ item, service, client, clientName, onPress }) {
   const date = new Date(item.date);
   const amount = service ? getServiceAmount(service) : null;
   return (
@@ -25,10 +26,13 @@ function AppointmentEvent({ item, service, clientName, onPress }) {
       </View>
       <View style={styles.eventInfo}>
         <View style={styles.eventTitleRow}>
+        <ClientAvatar client={client} name={clientName || item.clientName} size={34} />
+        <View style={styles.eventCopy}>
           <Text style={styles.eventClient} numberOfLines={1}>{clientName || item.clientName || 'Cliente'}</Text>
+          <Text style={styles.eventService} numberOfLines={2}>{item.service || service?.name || 'Serviço'}</Text>
+        </View>
           <StatusBadge status={item.status} />
         </View>
-        <Text style={styles.eventService} numberOfLines={1}>{item.service || service?.name || 'Serviço'}</Text>
         {!!item.notes && <Text style={styles.eventNote} numberOfLines={2}>{item.notes}</Text>}
         {service && (
           <View style={styles.recordDetails}>
@@ -44,7 +48,7 @@ function AppointmentEvent({ item, service, clientName, onPress }) {
   );
 }
 
-function StandaloneServiceEvent({ service, clientName }) {
+function StandaloneServiceEvent({ service, client, clientName }) {
   const amount = getServiceAmount(service);
   return (
     <View style={styles.eventCard}>
@@ -52,8 +56,13 @@ function StandaloneServiceEvent({ service, clientName }) {
         <Ionicons name="checkmark" size={16} color={colors.success} />
       </View>
       <View style={styles.eventInfo}>
-        <Text style={styles.eventClient}>{clientName || service.clientName || 'Cliente'}</Text>
-        <Text style={styles.eventService}>{service.name || 'Serviço concluído'}</Text>
+        <View style={styles.eventTitleRow}>
+          <ClientAvatar client={client} name={clientName || service.clientName} size={34} />
+          <View style={styles.eventCopy}>
+            <Text style={styles.eventClient} numberOfLines={1}>{clientName || service.clientName || 'Cliente'}</Text>
+            <Text style={styles.eventService} numberOfLines={2}>{service.name || 'Serviço concluído'}</Text>
+          </View>
+        </View>
         <View style={styles.recordDetails}>
           {amount !== null && <Text style={styles.recordText}>Pago {formatCurrency(amount)}</Text>}
           {!!service.paymentMethod && <Text style={styles.recordText}>{service.paymentMethod}</Text>}
@@ -197,12 +206,14 @@ export default function CalendarScreen({ navigation }) {
             <AppointmentEvent
               item={item.appointment}
               service={servicesByAppointment.get(item.appointment.id)}
+              client={clientsById.get(item.appointment.clientId)}
               clientName={clientsById.get(item.appointment.clientId)?.name}
               onPress={() => navigation.navigate('AppointmentDetail', { appointmentId: item.appointment.id, appointment: item.appointment })}
             />
           )
           : <StandaloneServiceEvent
             service={item.service}
+            client={clientsById.get(item.service.clientId)}
             clientName={clientsById.get(item.service.clientId)?.name}
           />}
         ListEmptyComponent={(
@@ -245,9 +256,10 @@ const styles = StyleSheet.create({
   serviceTime: { backgroundColor: colors.soft },
   eventHour: { color: colors.primary, fontSize: 13, fontWeight: '800' },
   eventInfo: { flex: 1, minWidth: 0 },
-  eventTitleRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 5 },
-  eventClient: { flex: 1, color: colors.ink, fontSize: 14, fontWeight: '800' },
-  eventService: { color: colors.primary, fontSize: 13, fontWeight: '600', marginTop: 3 },
+  eventTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 7, minWidth: 0 },
+  eventCopy: { flex: 1, minWidth: 0 },
+  eventClient: { color: colors.muted, fontSize: 11, fontWeight: '700' },
+  eventService: { color: colors.ink, fontSize: 13, fontWeight: '800', marginTop: 2 },
   eventNote: { color: colors.muted, fontSize: 12, lineHeight: 17, marginTop: 4 },
   recordDetails: { flexDirection: 'row', flexWrap: 'wrap', gap: 5, marginTop: 6 },
   recordText: { color: colors.success, fontSize: 11, fontWeight: '700' },

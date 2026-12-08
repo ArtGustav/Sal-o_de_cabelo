@@ -21,6 +21,11 @@ const headerLabels = {
   client: 'Cliente',
   clientconfirmed: 'Cliente confirmou?',
   clientname: 'Cliente',
+  dataconclusao: 'Conclusão',
+  datadeconc: 'Conclusão',
+  datadeconclusao: 'Conclusão',
+  datadeconclus: 'Conclusão',
+  datafinalizacao: 'Conclusão',
   completedat: 'Data do serviço',
   date: 'Data e horário',
   durationminutes: 'Duração (min)',
@@ -99,7 +104,8 @@ export default function AssistantTable({ table }) {
   const widths = columns.map((column, columnIndex) => {
     const values = [column.label, ...rows.map((row) => row[columnIndex])];
     const longest = values.reduce((max, value) => Math.max(max, ...String(value).split('\n').map((line) => line.length)), 0);
-    return Math.min(210, Math.max(78, longest * 7 + 18));
+    const headerWidth = column.label.length * 7.5 + 24;
+    return Math.min(280, Math.max(112, headerWidth, longest * 7 + 18));
   });
   const tableWidth = widths.reduce((total, width) => total + width, 0);
 
@@ -110,7 +116,14 @@ export default function AssistantTable({ table }) {
         <View style={[styles.table, { width: tableWidth }]}>
           <View style={styles.row}>
             {columns.map((column, index) => (
-              <Text key={`header-${column.index}`} style={[styles.cell, styles.headerCell, { width: widths[index] }]}>{formatAssistantText(column.label)}</Text>
+              <Text
+                key={`header-${column.index}`}
+                style={[styles.cell, styles.headerCell, { width: widths[index] }]}
+                numberOfLines={2}
+                accessibilityLabel={column.header}
+              >
+                {formatAssistantText(column.label)}
+              </Text>
             ))}
           </View>
           {rows.map((row, rowIndex) => (
@@ -134,6 +147,6 @@ const styles = StyleSheet.create({
   table: { flexShrink: 0 },
   row: { flexDirection: 'row', alignItems: 'stretch' },
   alternateRow: { backgroundColor: colors.surface },
-  cell: { flexShrink: 1, color: colors.ink, fontSize: 12, lineHeight: 17, paddingHorizontal: 7, paddingVertical: 6 },
+  cell: { flexShrink: 0, color: colors.ink, fontSize: 12, lineHeight: 17, paddingHorizontal: 7, paddingVertical: 6 },
   headerCell: { color: colors.primary, fontWeight: '800', borderBottomWidth: 1, borderBottomColor: colors.border },
 });

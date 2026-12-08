@@ -108,8 +108,13 @@ export default function AppointmentDetailScreen({ route, navigation }) {
           <Text style={styles.editText}>Editar agendamento</Text>
         </Pressable>
         <View style={styles.divider} />
-        <Text style={styles.label}>Data e horário</Text>
-        <Text style={styles.value}>{date.toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' })} · {date.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}</Text>
+        <Text style={styles.label}>{appointment.timeNotSet ? 'Data' : 'Data e horário'}</Text>
+        <Text style={styles.value}>
+          {date.toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' })}
+          {appointment.timeNotSet
+            ? ' · Horário a definir'
+            : ` · ${date.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}`}
+        </Text>
         <Text style={styles.label}>Status</Text>
         <StatusBadge status={appointment.status} />
         {route.params?.confirmRequested && appointment.status !== 'completed' && (

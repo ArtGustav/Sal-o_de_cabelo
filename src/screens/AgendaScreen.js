@@ -53,6 +53,7 @@ function parseDateInput(value) {
 
 export default function AgendaScreen({ navigation, route }) {
   const { appointments, clients, preferences, addAppointment, updateAppointment, completeAppointment, reopenAppointment, deleteAppointment } = useSalon();
+  const clientsById = useMemo(() => new Map(clients.map((client) => [client.id, client])), [clients]);
   const [status, setStatus] = useState('all');
   const [dateFilter, setDateFilter] = useState('all');
   const [specificDate, setSpecificDate] = useState('');
@@ -258,6 +259,7 @@ export default function AgendaScreen({ navigation, route }) {
         renderItem={({ item }) => (
           <AppointmentCard
             appointment={item}
+            client={clientsById.get(item.clientId)}
             onComplete={() => setCompletionAppointment(item)}
             onReopen={() => openAction(item, 'reopen')}
             onEdit={() => openEditAppointment(item)}

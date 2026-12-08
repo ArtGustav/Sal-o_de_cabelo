@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { initialSalonData } from '../data/mockData';
 import { normalizeClientPhotos } from './clientPhotos';
 import { parseCurrencyInput, toCurrencyNumber } from './currency';
@@ -36,6 +36,7 @@ function hasConfirmedPaymentMethod(value) {
 
 export function SalonProvider({ children }) {
   const [data, setData] = useState({ clients: [], appointments: [], services: [], preferences: initialSalonData.preferences });
+  const dataRef = useRef(data);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
@@ -43,7 +44,10 @@ export function SalonProvider({ children }) {
     let active = true;
     loadSalonData()
       .then((loaded) => {
-        if (active) setData(loaded);
+        if (active) {
+          dataRef.current = loaded;
+          setData(loaded);
+        }
       })
       .catch((loadError) => {
         if (active) setError(loadError.message || 'Tente abrir o aplicativo novamente.');
@@ -58,6 +62,7 @@ export function SalonProvider({ children }) {
     try {
       const normalizedData = normalizeSalonData(nextData);
       await saveSalonData(normalizedData);
+      dataRef.current = normalizedData;
       setData(normalizedData);
       setError('');
     } catch (saveError) {
@@ -67,11 +72,12 @@ export function SalonProvider({ children }) {
   }, []);
 
   const updateAppointment = useCallback(async (id, changes) => {
-    const appointment = data.appointments.find((item) => item.id === id);
+    const currentData = dataRef.current;
+    const appointment = currentData.appointments.find((item) => item.id === id);
     if (!appointment) throw new Error('Agendamento não encontrado.');
-    const client = data.clients.find((item) => item.id === (changes.clientId || appointment.clientId));
+    const client = currentData.clients.find((item) => item.id === (changes.clientId || appointment.clientId));
     if (!client) throw new Error('Selecione uma cliente cadastrada para este agendamento.');
-    const existingService = data.services.find((item) => item.appointmentId === id);
+    const existingService = currentData.services.find((item) => item.appointmentId === id);
     const amount = changes.amount === undefined
       ? toCurrencyNumber(appointment.amount) ?? toCurrencyNumber(existingService?.amount)
       : parseOptionalCurrency(changes.amount, 'O valor previsto');
@@ -83,6 +89,9 @@ export function SalonProvider({ children }) {
       ...changes,
       clientId: client.id,
       clientName: client.name,
+      timeNotSet: changes.timeNotSet === undefined
+        ? changes.date === undefined && appointment.timeNotSet === true
+        : changes.timeNotSet === true,
       amount,
       paymentMethod,
     };
@@ -104,7 +113,7 @@ export function SalonProvider({ children }) {
       }
     }
     const services = updatedAppointment.status === 'completed'
-      ? [...data.services.filter((item) => item.appointmentId !== id), {
+      ? [...currentData.services.filter((item) => item.appointmentId !== id), {
         ...existingService,
         id: existingService?.id || `service-${id}`,
         appointmentId: id,
@@ -116,15 +125,15 @@ export function SalonProvider({ children }) {
         paymentMethod,
         ...(updatedAppointment.serviceDetails || {}),
       }]
-      : data.services.filter((item) => item.appointmentId !== id);
+      : currentData.services.filter((item) => item.appointmentId !== id);
     const reminder = updatedAppointment.status === 'scheduled'
       ? await scheduleAppointmentReminders(updatedAppointment)
       : { ids: [], warning: '' };
     updatedAppointment.notificationIds = reminder.ids;
     try {
       await commit({
-        ...data,
-        appointments: data.appointments.map((item) => item.id === id ? updatedAppointment : item),
+        ...currentData,
+        appointments: currentData.appointments.map((item) => item.id === id ? updatedAppointment : item),
         services,
       });
     } catch (saveError) {
@@ -133,7 +142,7 @@ export function SalonProvider({ children }) {
     }
     const cancellation = await cancelAppointmentReminders(appointment.notificationIds);
     return { notificationWarning: notificationWarning(reminder.warning, cancellation.warning) };
-  }, [commit, data]);
+  }, [commit]);
 
   const completeAppointment = useCallback(async (id, serviceDetails = {}) => {
     const appointment = data.appointments.find((item) => item.id === id);
@@ -228,7 +237,8 @@ export function SalonProvider({ children }) {
   }, [commit, data]);
 
   const addAppointment = useCallback(async (appointment) => {
-    const client = data.clients.find((item) => item.id === appointment.clientId);
+    const currentData = dataRef.current;
+    const client = currentData.clients.find((item) => item.id === appointment.clientId);
     if (!client) throw new Error('Selecione uma cliente cadastrada para este agendamento.');
     const amount = parseOptionalCurrency(appointment.amount, 'O valor previsto');
     const linkedAppointment = {
@@ -243,25 +253,30 @@ export function SalonProvider({ children }) {
     const reminder = await scheduleAppointmentReminders(linkedAppointment);
     const appointmentWithReminders = { ...linkedAppointment, notificationIds: reminder.ids };
     try {
-      await commit({ ...data, appointments: [...data.appointments, appointmentWithReminders] });
+      await commit({ ...currentData, appointments: [...currentData.appointments, appointmentWithReminders] });
     } catch (saveError) {
       await cancelAppointmentReminders(reminder.ids);
       throw saveError;
     }
-    return { notificationWarning: reminder.warning, scheduledCount: reminder.ids.length };
-  }, [commit, data]);
+    return {
+      notificationWarning: reminder.warning,
+      scheduledCount: reminder.ids.length,
+      appointment: appointmentWithReminders,
+    };
+  }, [commit]);
 
   const deleteAppointment = useCallback(async (id) => {
-    const appointment = data.appointments.find((item) => item.id === id);
+    const currentData = dataRef.current;
+    const appointment = currentData.appointments.find((item) => item.id === id);
     if (!appointment) throw new Error('Agendamento não encontrado.');
     await commit({
-      ...data,
-      appointments: data.appointments.filter((item) => item.id !== id),
-      services: data.services.filter((item) => item.appointmentId !== id),
+      ...currentData,
+      appointments: currentData.appointments.filter((item) => item.id !== id),
+      services: currentData.services.filter((item) => item.appointmentId !== id),
     });
     const cancellation = await cancelAppointmentReminders(appointment.notificationIds);
     return { notificationWarning: cancellation.warning };
-  }, [commit, data]);
+  }, [commit]);
 
   const enableAppointmentReminders = useCallback(async () => {
     const permission = await requestReminderPermission();
@@ -317,6 +332,7 @@ export function SalonProvider({ children }) {
   }, [commit, data]);
 
   const addClient = useCallback(async (details) => {
+    const currentData = dataRef.current;
     const name = typeof details.name === 'string' ? details.name.trim() : '';
     if (!name) throw new Error('Informe o nome da cliente.');
 
@@ -330,7 +346,7 @@ export function SalonProvider({ children }) {
     const normalizedName = normalizeText(name);
     const normalizedPhone = phone.replace(/\D/g, '');
     const normalizedEmail = normalizeText(email);
-    const duplicate = data.clients.some((client) => (
+    const duplicate = currentData.clients.some((client) => (
       normalizeText(client.name) === normalizedName
       || (normalizedPhone && String(client.phone || '').replace(/\D/g, '') === normalizedPhone)
       || (normalizedEmail && normalizeText(client.email) === normalizedEmail)
@@ -341,7 +357,7 @@ export function SalonProvider({ children }) {
     }
 
     let id = `client-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-    while (data.clients.some((client) => client.id === id)) {
+    while (currentData.clients.some((client) => client.id === id)) {
       id = `client-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     }
     const client = {
@@ -355,8 +371,9 @@ export function SalonProvider({ children }) {
       photos: [],
     };
 
-    await commit({ ...data, clients: [...data.clients, client] });
-  }, [commit, data]);
+    await commit({ ...currentData, clients: [...currentData.clients, client] });
+    return client;
+  }, [commit]);
 
   const addClientPhoto = useCallback(async (clientId, photo) => {
     const client = data.clients.find((item) => item.id === clientId);
@@ -476,7 +493,8 @@ export function SalonProvider({ children }) {
   }, [commit, data]);
 
   const addClientService = useCallback(async (clientId, details) => {
-    const client = data.clients.find((item) => item.id === clientId);
+    const currentData = dataRef.current;
+    const client = currentData.clients.find((item) => item.id === clientId);
     if (!client) throw new Error('Cliente não encontrada para registrar o serviço.');
     const name = typeof details.name === 'string' ? details.name.trim() : '';
     if (!name) throw new Error('Informe o nome do serviço.');
@@ -494,7 +512,7 @@ export function SalonProvider({ children }) {
     }
 
     let id = `service-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-    while (data.services.some((service) => service.id === id)) {
+    while (currentData.services.some((service) => service.id === id)) {
       id = `service-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     }
     const service = {
@@ -510,13 +528,15 @@ export function SalonProvider({ children }) {
       paymentMethod,
       notes: typeof details.notes === 'string' ? details.notes.trim() : '',
     };
-    await commit({ ...data, services: [...data.services, service] });
-  }, [commit, data]);
+    await commit({ ...currentData, services: [...currentData.services, service] });
+    return service;
+  }, [commit]);
 
   const updateClientService = useCallback(async (id, changes) => {
-    const service = data.services.find((item) => item.id === id);
+    const currentData = dataRef.current;
+    const service = currentData.services.find((item) => item.id === id);
     if (!service) throw new Error('Serviço não encontrado.');
-    const client = data.clients.find((item) => item.id === service.clientId);
+    const client = currentData.clients.find((item) => item.id === service.clientId);
     if (!client) throw new Error('A cliente vinculada ao serviço não foi encontrada.');
     const name = typeof changes.name === 'string' ? changes.name.trim() : service.name;
     if (!name) throw new Error('Informe o nome do serviço.');
@@ -553,8 +573,8 @@ export function SalonProvider({ children }) {
       notes: updatedService.notes,
     };
     await commit({
-      ...data,
-      appointments: data.appointments.map((appointment) => appointment.id === service.appointmentId
+      ...currentData,
+      appointments: currentData.appointments.map((appointment) => appointment.id === service.appointmentId
         ? {
           ...appointment,
           service: name,
@@ -564,8 +584,8 @@ export function SalonProvider({ children }) {
           serviceDetails,
         }
         : appointment),
-      services: data.services.map((item) => item.id === id ? updatedService : item),
-      clients: data.clients.map((item) => item.id === client.id
+      services: currentData.services.map((item) => item.id === id ? updatedService : item),
+      clients: currentData.clients.map((item) => item.id === client.id
         ? {
           ...item,
           photos: (item.photos || []).map((photo) => photo.serviceId === id
@@ -578,7 +598,7 @@ export function SalonProvider({ children }) {
         }
         : item),
     });
-  }, [commit, data]);
+  }, [commit]);
 
   const deleteClientService = useCallback(async (id) => {
     const service = data.services.find((item) => item.id === id);

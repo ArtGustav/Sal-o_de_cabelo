@@ -69,11 +69,10 @@ function NotificationResponseBridge() {
   return null;
 }
 
-function MainTabs({ navigation }) {
+function MainTabs({ navigation, hideQuickActions }) {
   const { colors, fontScale, largeTargets } = useAppearance();
   const insets = useSafeAreaInsets();
   const tabBarContentHeight = largeTargets ? 72 : 60;
-  const [quickActionsVisible, setQuickActionsVisible] = useState(true);
   const openQuickAction = (screen, quickAction) => {
     navigation.navigate('Início', {
       screen,
@@ -127,14 +126,10 @@ function MainTabs({ navigation }) {
           name="IA Secretaria"
           component={AssistantScreen}
           options={{ title: 'IA' }}
-          listeners={{
-            focus: () => setQuickActionsVisible(false),
-            blur: () => setQuickActionsVisible(true),
-          }}
         />
         <Tab.Screen name="Configurações" component={SettingsScreen} options={{ title: 'Ajustes' }} />
       </Tab.Navigator>
-      {quickActionsVisible && (
+      {!hideQuickActions && (
         <QuickActionsFab
           bottomOffset={insets.bottom + (largeTargets ? 92 : 78)}
           onNewAppointment={() => openQuickAction('Agenda', 'newAppointment')}
@@ -147,7 +142,8 @@ function MainTabs({ navigation }) {
 
 function RootNavigator() {
   const { loading, error } = useSalon();
-  const { colors, fontScale, preferences } = useAppearance();
+  const { colors, effectiveTheme, fontScale } = useAppearance();
+  const [activeRouteName, setActiveRouteName] = useState('');
 
   if (loading) {
     return (
@@ -171,13 +167,15 @@ function RootNavigator() {
     <NavigationContainer
       ref={navigationRef}
       onReady={() => {
+        setActiveRouteName(navigationRef.getCurrentRoute()?.name || '');
         if (!pendingAppointmentNotification) return;
         navigationRef.navigate('AppointmentDetail', pendingAppointmentNotification);
         pendingAppointmentNotification = null;
       }}
+      onStateChange={() => setActiveRouteName(navigationRef.getCurrentRoute()?.name || '')}
       theme={{
         ...DefaultTheme,
-        dark: preferences.theme === 'dark',
+        dark: effectiveTheme === 'dark' || effectiveTheme === 'gold',
         colors: {
           ...DefaultTheme.colors,
           primary: colors.primary,
@@ -201,7 +199,14 @@ function RootNavigator() {
           gestureEnabled: true,
         }}
       >
-        <Stack.Screen name="Início" component={MainTabs} options={{ headerShown: false }} />
+        <Stack.Screen name="Início" options={{ headerShown: false }}>
+          {(screenProps) => (
+            <MainTabs
+              {...screenProps}
+              hideQuickActions={activeRouteName === 'IA Secretaria' || activeRouteName === 'Configurações'}
+            />
+          )}
+        </Stack.Screen>
         <Stack.Screen
           name="ClientDetail"
           component={ClientDetailScreen}
@@ -228,7 +233,7 @@ function RootNavigator() {
 }
 
 function AppStatusBar() {
-  const { colors, preferences } = useAppearance();
+  const { colors, effectiveTheme } = useAppearance();
   useEffect(() => {
     if (Platform.OS !== 'android') return undefined;
     let active = true;
@@ -236,7 +241,7 @@ function AppStatusBar() {
       try {
         await Promise.all([
           NavigationBar.setBackgroundColorAsync(colors.background),
-          NavigationBar.setButtonStyleAsync(preferences.theme === 'dark' ? 'light' : 'dark'),
+          NavigationBar.setButtonStyleAsync(effectiveTheme === 'dark' || effectiveTheme === 'gold' ? 'light' : 'dark'),
         ]);
       } catch (error) {
         if (active) console.warn('Não foi possível atualizar a barra de navegação do Android.', error);
@@ -244,11 +249,11 @@ function AppStatusBar() {
     };
     updateNavigationBar();
     return () => { active = false; };
-  }, [colors.background, preferences.theme]);
+  }, [colors.background, effectiveTheme]);
 
   return (
     <StatusBar
-      style={preferences.theme === 'dark' ? 'light' : 'dark'}
+      style={effectiveTheme === 'dark' || effectiveTheme === 'gold' ? 'light' : 'dark'}
       backgroundColor={colors.background}
     />
   );

@@ -1,11 +1,12 @@
 import React from 'react';
 import { StyleSheet } from 'react-native';
 import { Icon as Ionicons, Pressable, Text, View } from './AdaptiveUI';
+import ClientAvatar from './ClientAvatar';
 import StatusBadge from './StatusBadge';
 import { formatCurrency } from '../services/currency';
 import colors, { designTokens } from '../theme';
 
-export default function AppointmentCard({ appointment, onComplete, onReopen, onEdit, onDelete, onPress }) {
+export default function AppointmentCard({ appointment, client, onComplete, onReopen, onEdit, onDelete, onPress }) {
   const date = new Date(appointment.date);
   const amountPaid = appointment.serviceDetails?.amountPaid;
   const displayedAmount = amountPaid ?? appointment.amount;
@@ -13,12 +14,19 @@ export default function AppointmentCard({ appointment, onComplete, onReopen, onE
     <View style={styles.card}>
       <View style={styles.row}>
         <View style={styles.timeColumn}>
-          <Text style={styles.time}>{date.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}</Text>
+          <Text style={[styles.time, appointment.timeNotSet && styles.timeNotSet]}>
+            {appointment.timeNotSet ? 'A definir' : date.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}
+          </Text>
           <Text style={styles.day}>{date.toLocaleDateString('pt-BR', { day: '2-digit', month: 'short' })}</Text>
         </View>
         <Pressable onPress={onPress} style={styles.details} accessibilityRole="button" accessibilityLabel={`Detalhes do agendamento de ${appointment.clientName}`}>
-          <Text style={styles.client} numberOfLines={1}>{appointment.clientName}</Text>
-          <Text style={styles.service} numberOfLines={1}>{appointment.service}</Text>
+          <View style={styles.clientHeading}>
+            <ClientAvatar client={client} name={appointment.clientName} size={34} />
+            <View style={styles.clientCopy}>
+              <Text style={styles.client} numberOfLines={1}>{appointment.clientName || 'Cliente'}</Text>
+              <Text style={styles.service} numberOfLines={2}>{appointment.service || 'Serviço'}</Text>
+            </View>
+          </View>
           {displayedAmount != null && (
             <Text style={styles.amount}>
               {amountPaid != null ? 'Recebido' : 'Previsto'}: {formatCurrency(displayedAmount)}
@@ -56,10 +64,13 @@ const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center' },
   timeColumn: { width: 58, borderRightWidth: 1, borderRightColor: colors.border, marginRight: 9, paddingRight: 8 },
   time: { color: colors.primary, fontWeight: '800', fontSize: 15 },
+  timeNotSet: { fontSize: 12 },
   day: { color: colors.muted, fontSize: 11, marginTop: 2 },
-  details: { flex: 1, minWidth: 0, gap: 4, paddingVertical: 1 },
-  client: { color: colors.ink, fontWeight: '800', fontSize: 15 },
-  service: { color: colors.muted, fontSize: 13 },
+  details: { flex: 1, minWidth: 0, gap: 5, paddingVertical: 1 },
+  clientHeading: { flexDirection: 'row', alignItems: 'center', gap: 7, minWidth: 0 },
+  clientCopy: { flex: 1, minWidth: 0 },
+  client: { color: colors.ink, fontWeight: '800', fontSize: 13 },
+  service: { color: colors.primary, fontSize: 13, fontWeight: '800', marginTop: 2 },
   amount: { color: colors.primary, fontSize: 12, fontWeight: '700' },
   iconActions: { flexDirection: 'row', marginLeft: 3 },
   iconButton: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center', borderRadius: designTokens.radii.control, backgroundColor: colors.background, marginLeft: 3 },

@@ -1,8 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Keyboard, Platform, StyleSheet } from 'react-native';
+import * as DocumentPicker from 'expo-document-picker';
 import { ActivityIndicator, FlatList, Icon as Ionicons, KeyboardAvoidingView, Pressable, SafeAreaView, ScrollView, Text, TextInput, View } from '../components/AdaptiveUI';
 import AssistantTable, { formatAssistantText } from '../components/AssistantTable';
 import EmptyState from '../components/EmptyState';
+import { readAssistantAttachment } from '../services/assistantAttachments';
 import { sendAssistantMessage } from '../services/aiAssistant';
 import { useSalon } from '../services/SalonContext';
 import colors from '../theme';
@@ -20,11 +22,13 @@ const quickCommands = [
 
 const paymentMethods = ['Pix', 'Dinheiro', 'Crédito', 'Débito', 'A definir'];
 const actionTitles = {
+  CREATE_CLIENT: 'Cliente cadastrada',
   CREATE_APPOINTMENT: 'Agendamento salvo',
   UPDATE_APPOINTMENT: 'Agendamento atualizado',
   DELETE_APPOINTMENT: 'Agendamento cancelado',
   CREATE_SERVICE: 'Serviço registrado',
   RECORD_PAYMENT: 'Pagamento atualizado',
+  BATCH: 'Ações processadas',
 };
 
 function findClient(salon, action) {
@@ -43,6 +47,37 @@ function validDate(value) {
   return Number.isFinite(date.getTime()) ? date : null;
 }
 
+function appointmentDate(value, timeNotSet) {
+  if (typeof value !== 'string' || !value.trim()) return null;
+  const normalizedValue = value.trim();
+  const datePart = /^(\d{4})-(\d{2})-(\d{2})(?:$|T)/.exec(normalizedValue);
+  const dateOnly = datePart && datePart[0] === normalizedValue;
+  if (dateOnly || (timeNotSet && datePart)) {
+    const [, year, month, day] = datePart;
+    const date = new Date(Number(year), Number(month) - 1, Number(day), 12, 0, 0, 0);
+    if (date.getFullYear() !== Number(year) || date.getMonth() !== Number(month) - 1 || date.getDate() !== Number(day)) {
+      return null;
+    }
+    return { date, timeNotSet: true };
+  }
+  const date = validDate(value);
+  if (!date) return null;
+  if (timeNotSet) date.setHours(12, 0, 0, 0);
+  return { date, timeNotSet: Boolean(timeNotSet) };
+}
+
+function validBirthday(value) {
+  if (value === undefined || value === null || value === '') return '';
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    throw new Error('A data de aniversário precisa estar no formato AAAA-MM-DD.');
+  }
+  const date = new Date(`${value}T00:00:00`);
+  if (!Number.isFinite(date.getTime()) || date.toISOString().slice(0, 10) !== value) {
+    throw new Error('A IA retornou uma data de aniversário inválida.');
+  }
+  return value;
+}
+
 function validAmount(value, label) {
   if (value === undefined || value === null || value === '') return null;
   const amount = Number(value);
@@ -57,26 +92,65 @@ function validPaymentMethod(value) {
   return value;
 }
 
-function applyAction(action, salon, methods) {
-  if (!action || typeof action !== 'object') return null;
+function createActionId(prefix) {
+  return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+async function applyAction(action, salon, methods) {
+  if (!action || typeof action !== 'object') throw new Error('A IA retornou uma ação inválida.');
+
+  if (action.type === 'CREATE_CLIENT') {
+    const name = typeof action.name === 'string' ? action.name.trim() : '';
+    if (!name) throw new Error('Informe o nome da cliente para concluir o cadastro.');
+    if (action.phone !== undefined && typeof action.phone !== 'string') {
+      throw new Error(`O telefone informado para ${name} é inválido.`);
+    }
+    if (action.email !== undefined && typeof action.email !== 'string') {
+      throw new Error(`O e-mail informado para ${name} é inválido.`);
+    }
+    if (action.notes !== undefined && typeof action.notes !== 'string') {
+      throw new Error(`As observações de ${name} são inválidas.`);
+    }
+    const client = await methods.addClient({
+      name,
+      phone: action.phone || '',
+      email: action.email || '',
+      notes: action.notes || action.observation || '',
+      birthday: validBirthday(action.birthday),
+    });
+    return { summary: `Cliente ${client.name} cadastrada e salva no aparelho.`, client };
+  }
 
   if (action.type === 'CREATE_APPOINTMENT') {
     const client = findClient(salon, action);
-    const date = validDate(action.date);
-    if (!client || typeof action.service !== 'string' || !action.service.trim() || !date) {
+    if (action.timeNotSet !== undefined && typeof action.timeNotSet !== 'boolean') {
+      throw new Error('A IA retornou uma indicação inválida sobre o horário.');
+    }
+    const scheduledDate = appointmentDate(action.date, action.timeNotSet === true);
+    if (!client || typeof action.service !== 'string' || !action.service.trim() || !scheduledDate) {
       throw new Error('A IA retornou dados incompletos para criar o agendamento.');
     }
-    return methods.addAppointment({
-      id: `appointment-${Date.now()}`,
+    const amount = validAmount(action.amount, 'agendamento');
+    const paymentMethod = validPaymentMethod(action.paymentMethod || 'A definir');
+    const result = await methods.addAppointment({
+      id: createActionId('appointment'),
       clientId: client.id,
       clientName: client.name,
       service: action.service.trim(),
-      date: date.toISOString(),
+      date: scheduledDate.date.toISOString(),
+      timeNotSet: scheduledDate.timeNotSet,
       status: 'scheduled',
       notes: typeof action.notes === 'string' ? action.notes : '',
-    }).then((result) => result?.notificationWarning
-      ? `Agendamento criado. ${result.notificationWarning}`
-      : 'Agendamento criado e salvo no aparelho.');
+      amount,
+      paymentMethod,
+    });
+    return {
+      summary: [
+        `Agendamento de ${client.name} criado${scheduledDate.timeNotSet ? ' com horário a definir' : ''} e salvo no aparelho.`,
+        result?.notificationWarning,
+      ].filter(Boolean).join(' '),
+      appointment: result?.appointment,
+    };
   }
 
   if (action.type === 'UPDATE_APPOINTMENT') {
@@ -97,9 +171,13 @@ function applyAction(action, salon, methods) {
       changes.date = date.toISOString();
     }
     if (!Object.keys(changes).length) throw new Error('A IA não informou alterações válidas para o agendamento.');
-    return methods.updateAppointment(id, changes).then((result) => result?.notificationWarning
-      ? `Agendamento atualizado. ${result.notificationWarning}`
-      : 'Agendamento atualizado e salvo no aparelho.');
+    const result = await methods.updateAppointment(id, changes);
+    return {
+      summary: result?.notificationWarning
+        ? `Agendamento de ${appointment.clientName} atualizado. ${result.notificationWarning}`
+        : `Agendamento de ${appointment.clientName} atualizado e salvo no aparelho.`,
+      appointment: { ...appointment, ...changes },
+    };
   }
 
   if (action.type === 'DELETE_APPOINTMENT') {
@@ -111,14 +189,20 @@ function applyAction(action, salon, methods) {
     if (appointment.status === 'completed') {
       throw new Error('A IA não exclui atendimentos concluídos para preservar o histórico financeiro. Edite esse atendimento manualmente.');
     }
-    return methods.deleteAppointment(id).then((result) => result?.notificationWarning
-      ? `Agendamento cancelado. ${result.notificationWarning}`
-      : 'Agendamento cancelado e removido da agenda.');
+    const result = await methods.deleteAppointment(id);
+    return {
+      summary: result?.notificationWarning
+        ? `Agendamento de ${appointment.clientName} cancelado. ${result.notificationWarning}`
+        : `Agendamento de ${appointment.clientName} cancelado e removido da agenda.`,
+      removedAppointmentId: id,
+    };
   }
 
   if (action.type === 'CREATE_SERVICE') {
     const client = findClient(salon, action);
-    const completedAt = validDate(action.completedAt);
+    const completedAt = action.completedAt === undefined || action.completedAt === null || action.completedAt === ''
+      ? new Date()
+      : validDate(action.completedAt);
     if (!client || typeof action.name !== 'string' || !action.name.trim() || !completedAt) {
       throw new Error('A IA retornou dados incompletos para registrar o serviço.');
     }
@@ -129,7 +213,7 @@ function applyAction(action, salon, methods) {
     if (durationMinutes !== null && (!Number.isInteger(durationMinutes) || durationMinutes <= 0)) {
       throw new Error('A duração do serviço precisa ser um número inteiro de minutos.');
     }
-    return methods.addClientService(client.id, {
+    const service = await methods.addClientService(client.id, {
       name: action.name.trim(),
       completedAt: completedAt.toISOString(),
       amount,
@@ -137,7 +221,8 @@ function applyAction(action, salon, methods) {
       durationMinutes,
       notes: typeof action.notes === 'string' ? action.notes.trim() : '',
       ...(amountPaid === null ? {} : { amountPaid }),
-    }).then(() => 'Serviço registrado no histórico e salvo no aparelho.');
+    });
+    return { summary: `${service.name} de ${client.name} registrado no histórico.`, service };
   }
 
   if (action.type === 'RECORD_PAYMENT') {
@@ -148,12 +233,55 @@ function applyAction(action, salon, methods) {
     const amountPaid = validAmount(action.amountPaid, 'pagamento');
     if (amountPaid === null) throw new Error('A IA não informou o valor recebido.');
     const paymentMethod = validPaymentMethod(action.paymentMethod);
-    return methods.updateClientService(serviceId, { amountPaid, paymentMethod }).then(() => (
-      'Pagamento atualizado e salvo no histórico financeiro.'
-    ));
+    await methods.updateClientService(serviceId, { amountPaid, paymentMethod });
+    return {
+      summary: `Pagamento de ${service.name} atualizado e salvo no histórico financeiro.`,
+      service: { ...service, amountPaid, paymentMethod },
+    };
   }
 
   throw new Error('A IA retornou uma ação que ainda não é suportada.');
+}
+
+async function applyActions(actions, salon, methods) {
+  const workingSalon = {
+    ...salon,
+    clients: [...salon.clients],
+    appointments: [...salon.appointments],
+    services: [...salon.services],
+  };
+  const results = [];
+  let successCount = 0;
+
+  for (const [index, action] of actions.entries()) {
+    try {
+      const applied = await applyAction(action, workingSalon, methods);
+      successCount += 1;
+      results.push(`${index + 1}. ${applied.summary}`);
+      if (applied.client) workingSalon.clients.push(applied.client);
+      if (applied.appointment) {
+        const existingIndex = workingSalon.appointments.findIndex((item) => item.id === applied.appointment.id);
+        if (existingIndex < 0) workingSalon.appointments.push(applied.appointment);
+        else workingSalon.appointments[existingIndex] = applied.appointment;
+      }
+      if (applied.removedAppointmentId) {
+        workingSalon.appointments = workingSalon.appointments.filter((item) => item.id !== applied.removedAppointmentId);
+      }
+      if (applied.service) {
+        const existingIndex = workingSalon.services.findIndex((item) => item.id === applied.service.id);
+        if (existingIndex < 0) workingSalon.services.push(applied.service);
+        else workingSalon.services[existingIndex] = applied.service;
+      }
+    } catch (actionError) {
+      results.push(`${index + 1}. Não foi aplicado: ${actionError.message || 'erro ao salvar esta ação.'}`);
+    }
+  }
+
+  return {
+    summary: results.join('\n'),
+    successCount,
+    failureCount: actions.length - successCount,
+  };
 }
 
 export default function AssistantScreen() {
@@ -165,6 +293,8 @@ export default function AssistantScreen() {
   const [messages, setMessages] = useState([]);
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
+  const [attachmentLoading, setAttachmentLoading] = useState(false);
+  const [attachment, setAttachment] = useState(null);
   const [error, setError] = useState('');
 
   useEffect(() => {
@@ -172,33 +302,70 @@ export default function AssistantScreen() {
   }, [messages.length]);
 
   const clearConversation = () => {
-    if (loading) return;
+    if (loading || attachmentLoading) return;
     setMessages([]);
     setInput('');
+    setAttachment(null);
     setError('');
     Keyboard.dismiss();
   };
 
+  const pickAttachment = async () => {
+    if (loading || attachmentLoading) return;
+    Keyboard.dismiss();
+    setError('');
+    setAttachmentLoading(true);
+    let selectedAsset = null;
+    try {
+      const result = await DocumentPicker.getDocumentAsync({
+        type: '*/*',
+        copyToCacheDirectory: true,
+        multiple: false,
+      });
+      if (result.canceled) return;
+      selectedAsset = result.assets?.[0] || null;
+      if (!selectedAsset) throw new Error('Não foi possível acessar o arquivo selecionado.');
+      const extracted = await readAssistantAttachment(selectedAsset);
+      setAttachment(extracted);
+    } catch (attachmentError) {
+      const message = attachmentError.message || 'Não foi possível ler o arquivo selecionado.';
+      if (selectedAsset) setAttachment({ name: selectedAsset.name || 'Arquivo anexado', text: '', warning: message });
+      setError(message);
+    } finally {
+      setAttachmentLoading(false);
+    }
+  };
+
   const send = async () => {
     const message = input.trim();
-    if (!message || loading) return;
+    if (loading || attachmentLoading || (!message && !attachment)) return;
+    if (attachment && !attachment.text) {
+      setError(attachment.warning || 'O arquivo não contém texto legível para enviar.');
+      return;
+    }
+    const currentAttachment = attachment;
+    const requestMessage = message || 'Leia o arquivo anexado e resuma os pontos relevantes.';
+    const visibleMessage = currentAttachment
+      ? `${requestMessage}\nArquivo anexado: ${currentAttachment.name}`
+      : requestMessage;
     const now = new Date();
     setInput('');
     setError('');
     setLoading(true);
-    setMessages((current) => [...current, { id: `user-${Date.now()}`, text: message, role: 'user' }]);
+    setMessages((current) => [...current, { id: `user-${Date.now()}`, text: visibleMessage, role: 'user' }]);
 
     try {
-      const result = await sendAssistantMessage(message, {
+      const result = await sendAssistantMessage(requestMessage, {
         salonName: salon.preferences.salonName,
         currentDate: now.toISOString(),
         deviceLocalDateTime: now.toLocaleString('pt-BR'),
         timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'fuso local',
         clients: salon.clients.map(({ id, name }) => ({ id, name })),
         appointments: salon.appointments.slice(-100).map(({
-          id, clientId, clientName, service, date, status, clientConfirmed, serviceId, serviceDetails,
+          id, clientId, clientName, service, date, status, clientConfirmed, serviceId, serviceDetails, timeNotSet,
         }) => ({
           id, clientId, clientName, service, date, status, serviceId,
+          timeNotSet: Boolean(timeNotSet),
           serviceDetails: serviceDetails || null,
           clientConfirmed: Boolean(clientConfirmed),
         })),
@@ -213,11 +380,14 @@ export default function AssistantScreen() {
       }, {
         model: salon.preferences.aiModel,
         history: messages.slice(-10).map(({ role, text }) => ({ role, content: text })),
+        attachment: currentAttachment ? { name: currentAttachment.name, text: currentAttachment.text } : undefined,
       });
-      let actionNote = '';
-      if (result.action) {
+      if (currentAttachment) setAttachment(null);
+      let actionResult = null;
+      if (result.actions.length > 0) {
         const currentSalon = latestSalon.current;
-        actionNote = await applyAction(result.action, currentSalon, {
+        actionResult = await applyActions(result.actions, currentSalon, {
+          addClient: currentSalon.addClient,
           addAppointment: currentSalon.addAppointment,
           updateAppointment: currentSalon.updateAppointment,
           deleteAppointment: currentSalon.deleteAppointment,
@@ -229,8 +399,11 @@ export default function AssistantScreen() {
         id: `assistant-${Date.now()}`,
         text: result.reply,
         role: 'assistant',
-        actionSummary: actionNote,
-        actionType: result.action?.type || '',
+        actionSummary: actionResult?.summary || '',
+        actionType: result.actions.length === 1 ? result.actions[0].type : 'BATCH',
+        actionSuccessCount: actionResult?.successCount || 0,
+        actionFailureCount: actionResult?.failureCount || 0,
+        actionRequestedCount: result.actions.length,
         table: result.table,
       }]);
     } catch (requestError) {
@@ -263,8 +436,8 @@ export default function AssistantScreen() {
               </View>
                 <Pressable
                   onPress={clearConversation}
-                  disabled={loading || (!messages.length && !error && !input)}
-                  style={[styles.clearButton, (loading || (!messages.length && !error && !input)) && styles.clearButtonDisabled]}
+                  disabled={loading || attachmentLoading || (!messages.length && !error && !input && !attachment)}
+                  style={[styles.clearButton, (loading || attachmentLoading || (!messages.length && !error && !input && !attachment)) && styles.clearButtonDisabled]}
                   accessibilityRole="button"
                   accessibilityLabel="Limpar conversa atual"
                   accessibilityHint="Apaga as mensagens deste chat e volta ao início"
@@ -304,15 +477,23 @@ export default function AssistantScreen() {
               </Text>
               {item.role === 'assistant' && <AssistantTable table={item.table} />}
               {!!item.actionSummary && (
-                <View style={styles.actionSummary}>
-                  <Ionicons name="checkmark-circle" size={17} color={colors.success} />
+                <View style={[styles.actionSummary, item.actionFailureCount > 0 && styles.actionSummaryWarning]}>
+                  <Ionicons
+                    name={item.actionFailureCount > 0 ? 'alert-circle' : 'checkmark-circle'}
+                    size={17}
+                    color={item.actionFailureCount > 0 ? colors.danger : colors.success}
+                  />
                   <View style={styles.actionCopy}>
                     <Text style={styles.actionTitle}>
-                      {Object.prototype.hasOwnProperty.call(actionTitles, item.actionType)
+                      {item.actionFailureCount > 0
+                        ? `${item.actionSuccessCount} de ${item.actionRequestedCount} ações aplicadas`
+                        : Object.prototype.hasOwnProperty.call(actionTitles, item.actionType)
                         ? actionTitles[item.actionType]
                         : 'Alteração salva'}
                     </Text>
-                    <Text style={styles.actionText}>{formatAssistantText(item.actionSummary)}</Text>
+                    <Text style={[styles.actionText, item.actionFailureCount > 0 && styles.actionTextWarning]}>
+                      {formatAssistantText(item.actionSummary)}
+                    </Text>
                   </View>
                 </View>
               )}
@@ -338,20 +519,69 @@ export default function AssistantScreen() {
           </View>
         )}
         <View style={styles.composer}>
-          <TextInput
-            ref={inputRef}
-            value={input}
-            onChangeText={setInput}
-            placeholder="Escreva sua solicitação..."
-            placeholderTextColor={colors.muted}
-            style={styles.input}
-            multiline
-            maxLength={1000}
-            accessibilityLabel="Mensagem para a IA Secretária"
-          />
-          <Pressable onPress={send} disabled={!input.trim() || loading} style={[styles.sendButton, (!input.trim() || loading) && styles.sendDisabled]} accessibilityLabel="Enviar mensagem">
-            {loading ? <ActivityIndicator color="#FFFFFF" size="small" /> : <Ionicons name="arrow-up" size={21} color="#FFFFFF" />}
-          </Pressable>
+          {!!attachment && (
+            <View style={[styles.attachmentChip, attachment.warning && styles.attachmentChipWarning]}>
+              <Ionicons
+                name={attachment.warning ? 'alert-circle-outline' : 'document-text-outline'}
+                size={19}
+                color={attachment.warning ? colors.danger : colors.primary}
+              />
+              <View style={styles.attachmentInfo}>
+                <Text numberOfLines={1} style={styles.attachmentName}>{attachment.name}</Text>
+                <Text numberOfLines={2} style={styles.attachmentDetails}>
+                  {attachment.warning
+                    ? 'Não foi possível ler este arquivo.'
+                    : `${attachment.pageCount ? `${attachment.pageCount} página(s) extraída(s)` : 'Texto extraído localmente'} · será enviado à Groq${attachment.truncated ? ' (conteúdo limitado)' : ''}`}
+                </Text>
+              </View>
+              <Pressable
+                onPress={() => {
+                  setAttachment(null);
+                  setError('');
+                }}
+                disabled={loading || attachmentLoading}
+                style={styles.removeAttachment}
+                accessibilityRole="button"
+                accessibilityLabel="Remover arquivo anexado"
+              >
+                <Ionicons name="close-circle" size={20} color={colors.muted} />
+              </Pressable>
+            </View>
+          )}
+          <View style={styles.composerRow}>
+            <Pressable
+              onPress={pickAttachment}
+              disabled={loading || attachmentLoading}
+              style={[styles.attachButton, (loading || attachmentLoading) && styles.sendDisabled]}
+              accessibilityRole="button"
+              accessibilityLabel="Anexar arquivo ou PDF"
+            >
+              {attachmentLoading
+                ? <ActivityIndicator color={colors.primary} size="small" />
+                : <Ionicons name="attach-outline" size={21} color={colors.primary} />}
+            </Pressable>
+            <TextInput
+              ref={inputRef}
+              value={input}
+              onChangeText={setInput}
+              placeholder="Escreva sua solicitação..."
+              placeholderTextColor={colors.muted}
+              style={styles.input}
+              multiline
+              maxLength={1000}
+              accessibilityLabel="Mensagem para a IA Secretária"
+            />
+            <Pressable
+              onPress={send}
+              disabled={(!input.trim() && !attachment) || loading || attachmentLoading}
+              style={[styles.sendButton, ((!input.trim() && !attachment) || loading || attachmentLoading) && styles.sendDisabled]}
+              accessibilityLabel="Enviar mensagem"
+            >
+              {loading
+                ? <ActivityIndicator color={colors.onPrimary} size="small" />
+                : <Ionicons name="arrow-up" size={21} color={colors.onPrimary} />}
+            </Pressable>
+          </View>
         </View>
       </KeyboardAvoidingView>
     </SafeAreaView>
@@ -383,9 +613,11 @@ const styles = StyleSheet.create({
   message: { color: colors.ink, fontSize: 15, lineHeight: 22 },
   userMessage: { color: '#FFFFFF' },
   actionSummary: { flexDirection: 'row', alignItems: 'flex-start', gap: 7, backgroundColor: '#EDF5EE', borderRadius: 9, padding: 8, marginTop: 8 },
+  actionSummaryWarning: { backgroundColor: colors.soft },
   actionCopy: { flex: 1 },
   actionTitle: { color: colors.success, fontSize: 13, fontWeight: '800' },
   actionText: { color: '#4C6653', fontSize: 13, lineHeight: 18, marginTop: 3 },
+  actionTextWarning: { color: colors.ink },
   loadingCard: { flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, borderRadius: 12, padding: 11, marginVertical: 6 },
   loadingCopy: { flex: 1 },
   loadingTitle: { color: colors.ink, fontSize: 14, fontWeight: '800' },
@@ -394,7 +626,15 @@ const styles = StyleSheet.create({
   errorCopy: { flex: 1 },
   errorTitle: { color: colors.danger, fontSize: 14, fontWeight: '800' },
   error: { color: '#843A38', fontSize: 13, lineHeight: 18, marginTop: 3 },
-  composer: { flexDirection: 'row', alignItems: 'flex-end', paddingHorizontal: 12, paddingVertical: 9, gap: 8, backgroundColor: colors.surface, borderTopWidth: 1, borderTopColor: colors.border },
+  composer: { paddingHorizontal: 12, paddingVertical: 9, gap: 7, backgroundColor: colors.surface, borderTopWidth: 1, borderTopColor: colors.border },
+  attachmentChip: { flexDirection: 'row', alignItems: 'center', gap: 8, borderRadius: 11, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.background, paddingVertical: 7, paddingLeft: 9, paddingRight: 5 },
+  attachmentChipWarning: { borderColor: colors.danger },
+  attachmentInfo: { flex: 1 },
+  attachmentName: { color: colors.ink, fontSize: 13, fontWeight: '700' },
+  attachmentDetails: { color: colors.muted, fontSize: 11, marginTop: 1 },
+  removeAttachment: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center' },
+  composerRow: { flexDirection: 'row', alignItems: 'flex-end', gap: 8 },
+  attachButton: { width: 44, height: 44, borderRadius: 14, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.soft, borderWidth: 1, borderColor: colors.border },
   input: { flex: 1, backgroundColor: colors.background, borderRadius: 15, maxHeight: 96, paddingHorizontal: 13, paddingVertical: 11, color: colors.ink, fontSize: 15 },
   sendButton: { width: 44, height: 44, backgroundColor: colors.primaryDark, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
   sendDisabled: { opacity: 0.5 },

@@ -35,7 +35,7 @@ export async function requestReminderPermission() {
         name: 'Lembretes de agendamento',
         importance: Notifications.AndroidImportance.HIGH,
         vibrationPattern: [0, 250, 250, 250],
-        lightColor: '#9B4452',
+        lightColor: '#C99E47',
       });
     }
 
@@ -68,7 +68,8 @@ export async function requestReminderPermission() {
 
 export async function scheduleAppointmentReminders(appointment) {
   const appointmentDate = new Date(appointment?.date);
-  if (appointment?.status !== 'scheduled' || !Number.isFinite(appointmentDate.getTime()) || appointmentDate <= new Date()) {
+  if (appointment?.status !== 'scheduled' || appointment?.timeNotSet === true
+    || !Number.isFinite(appointmentDate.getTime()) || appointmentDate <= new Date()) {
     return { ids: [], warning: '' };
   }
   if (Platform.OS === 'web') {

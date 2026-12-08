@@ -25,6 +25,7 @@ const colorProperties = new Set([
   'borderBottomColor',
   'borderLeftColor',
   'borderRightColor',
+  'shadowColor',
 ]);
 
 function mapStyle(style, colors) {

@@ -1,9 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Animated, StyleSheet } from 'react-native';
 import { Icon, Pressable, Text, View } from './AdaptiveUI';
+import { useAppearance } from '../services/AppearanceContext';
 import colors, { designTokens } from '../theme';
 
 export default function QuickActionsFab({ bottomOffset, onNewAppointment, onNewClient }) {
+  const { colors: palette } = useAppearance();
   const [open, setOpen] = useState(false);
   const progress = useRef(new Animated.Value(0)).current;
 
@@ -48,7 +50,15 @@ export default function QuickActionsFab({ bottomOffset, onNewAppointment, onNewC
           pointerEvents={open ? 'auto' : 'none'}
           accessibilityElementsHidden={!open}
           importantForAccessibility={open ? 'auto' : 'no-hide-descendants'}
-          style={[styles.menu, menuAnimatedStyle]}
+          style={[
+            styles.menu,
+            {
+              backgroundColor: palette.surface,
+              borderColor: palette.border,
+              shadowColor: palette.shadow,
+            },
+            menuAnimatedStyle,
+          ]}
           accessibilityRole="menu"
         >
           <Pressable
@@ -88,7 +98,7 @@ export default function QuickActionsFab({ bottomOffset, onNewAppointment, onNewC
 
 const styles = StyleSheet.create({
   root: { ...StyleSheet.absoluteFillObject, zIndex: 20 },
-  backdrop: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(25, 16, 20, 0.12)' },
+  backdrop: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(0, 0, 0, 0.16)' },
   container: { position: 'absolute', right: 16, alignItems: 'flex-end' },
   menu: {
     minWidth: 236,

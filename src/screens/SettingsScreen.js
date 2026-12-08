@@ -1,12 +1,12 @@
 import React, { useEffect, useState } from 'react';
 import { Alert, StyleSheet } from 'react-native';
-import { ActivityIndicator, Pressable, ScrollView, SafeAreaView, Switch, Text, TextInput, View } from '../components/AdaptiveUI';
+import { ActivityIndicator, Icon as Ionicons, Pressable, ScrollView, SafeAreaView, Switch, Text, TextInput, View } from '../components/AdaptiveUI';
 import { useSalon } from '../services/SalonContext';
 import { useAppearance } from '../services/AppearanceContext';
 import { deleteGroqApiKey, getGroqApiKey, saveGroqApiKey } from '../services/groqKeyStore';
 import { getReminderPermission } from '../services/appointmentNotifications';
 import { DEFAULT_GROQ_MODEL, GROQ_MODELS } from '../data/groqModels';
-import colors from '../theme';
+import colors, { designTokens } from '../theme';
 
 function ChoiceRow({ label, value, options, onChange, disabled }) {
   return (
@@ -25,6 +25,13 @@ function ChoiceRow({ label, value, options, onChange, disabled }) {
               accessibilityLabel={option.id || option.label}
               style={[styles.choice, selected && styles.choiceSelected]}
             >
+              {Array.isArray(option.swatches) && (
+                <View style={styles.themeSwatches} accessibilityElementsHidden>
+                  {option.swatches.map((color) => (
+                    <View key={color} style={[styles.themeSwatch, { backgroundColor: color }]} />
+                  ))}
+                </View>
+              )}
               <Text style={[styles.choiceText, selected && styles.choiceTextSelected]}>{option.label}</Text>
             </Pressable>
           );
@@ -49,6 +56,22 @@ function ToggleRow({ title, description, value, onValueChange, colors: palette, 
         thumbColor={palette.surface}
         accessibilityLabel={title}
       />
+    </View>
+  );
+}
+
+function SectionHeading({ icon, title, description, trailing }) {
+  const { colors: palette } = useAppearance();
+  return (
+    <View style={styles.sectionHeading}>
+      <View style={[styles.sectionIcon, { backgroundColor: palette.soft }]}>
+        <Ionicons name={icon} size={19} color={palette.primary} />
+      </View>
+      <View style={styles.sectionHeadingCopy}>
+        <Text style={styles.sectionTitle}>{title}</Text>
+        {!!description && <Text style={styles.sectionDescription}>{description}</Text>}
+      </View>
+      {trailing}
     </View>
   );
 }
@@ -239,12 +262,23 @@ export default function SettingsScreen() {
   return (
     <SafeAreaView style={styles.safeArea} edges={['top']}>
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-        <Text style={styles.eyebrow}>PREFERÊNCIAS DO ESPAÇO</Text>
-        <Text style={styles.heading}>Configurações</Text>
-        <Text style={styles.subtitle}>Ajuste leitura, aparência e recursos do salão.</Text>
+        <View style={styles.pageHeader}>
+          <View style={[styles.pageHeaderIcon, { backgroundColor: palette.primaryDark }]}>
+            <Ionicons name="settings-outline" size={23} color={palette.onPrimary} />
+          </View>
+          <View style={styles.pageHeaderCopy}>
+            <Text style={styles.eyebrow}>PREFERÊNCIAS DO ESPAÇO</Text>
+            <Text style={styles.heading}>Configurações</Text>
+            <Text style={styles.subtitle}>Ajuste leitura, aparência e recursos do salão.</Text>
+          </View>
+        </View>
 
         <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Acessibilidade e Fonte</Text>
+          <SectionHeading
+            icon="accessibility-outline"
+            title="Acessibilidade"
+            description="Leitura, contraste e conforto de uso."
+          />
           <ChoiceRow
             label="Tamanho da fonte"
             value={preferences.fontSize}
@@ -275,22 +309,33 @@ export default function SettingsScreen() {
         </View>
 
         <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Aparência e Temas</Text>
+          <SectionHeading
+            icon="color-palette-outline"
+            title="Aparência"
+            description="Cores inspiradas no preto e dourado da marca."
+          />
           <ChoiceRow
             label="Tema visual"
             value={preferences.theme}
             options={[
-              { value: 'light', label: 'Claro' },
-              { value: 'soft', label: 'Suave' },
-              { value: 'dark', label: 'Escuro' },
+              { value: 'system', label: 'Automático', swatches: ['#F8F5EE', '#080808'] },
+              { value: 'light', label: 'Claro', swatches: ['#F8F5EE', '#78520A'] },
+              { value: 'soft', label: 'Suave', swatches: ['#F0E7D5', '#D0A84D'] },
+              { value: 'dark', label: 'Escuro', swatches: ['#080808', '#D9B34F'] },
+              { value: 'gold', label: 'Preto e ouro', swatches: ['#000000', '#FFDE8A'] },
             ]}
             onChange={(value) => savePreference('theme', value)}
             disabled={Boolean(saving)}
           />
+          <Text style={styles.help}>“Automático” acompanha o modo claro ou escuro definido no aparelho.</Text>
         </View>
 
         <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Salão & IA Secretária</Text>
+          <SectionHeading
+            icon="sparkles-outline"
+            title="Salão e IA"
+            description="Identidade, privacidade e conexão com a Groq."
+          />
           <Text style={styles.label}>Nome exibido na agenda</Text>
           <View style={styles.inputRow}>
             <TextInput value={salonName} onChangeText={setSalonName} style={styles.input} maxLength={60} accessibilityLabel="Nome do salão" />
@@ -356,16 +401,20 @@ export default function SettingsScreen() {
         </View>
 
         <View style={styles.section}>
-          <View style={styles.subsectionHeading}>
-            <Text style={styles.sectionTitle}>Notificações de Agendamentos</Text>
-            <View style={[styles.status, notificationsGranted ? styles.statusOn : styles.statusOff]}>
+          <SectionHeading
+            icon="notifications-outline"
+            title="Notificações"
+            description="Avisos 24h, 2h e 15min antes."
+            trailing={(
+              <View style={[styles.status, notificationsGranted ? styles.statusOn : styles.statusOff]}>
               <View style={[styles.statusDot, notificationsGranted ? styles.dotOn : styles.dotOff]} />
               <Text style={[styles.statusText, notificationsGranted ? styles.statusTextOn : styles.statusTextOff]}>
                 {loadingSecureSettings ? 'Verificando' : !notificationsSupported ? 'Indisponíveis' : notificationsGranted ? 'Ativadas' : 'Desativadas'}
               </Text>
             </View>
-          </View>
-          <Text style={styles.settingDescription}>Lembretes locais no aparelho do salão, 24 horas, 2 horas e 15 minutos antes. A permissão só é solicitada quando você ativa este recurso. Toque para abrir o horário, ligar à cliente e registrar a confirmação.</Text>
+            )}
+          />
+          <Text style={styles.settingDescription}>Ao tocar no lembrete, você pode abrir o agendamento, ligar à cliente ou registrar a confirmação. A permissão só é solicitada ao ativar este recurso.</Text>
           <Pressable
             onPress={enableReminders}
             disabled={Boolean(saving) || loadingSecureSettings || !notificationsSupported}
@@ -378,7 +427,11 @@ export default function SettingsScreen() {
         </View>
 
         <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Dados Locais</Text>
+          <SectionHeading
+            icon="server-outline"
+            title="Dados locais"
+            description="Gerencie registros e dados de demonstração."
+          />
           <Text style={styles.settingDescription}>Zera agendamentos e serviços, mas mantém clientes, fotos e preferências.</Text>
           <Pressable onPress={confirmClearRecords} disabled={Boolean(saving)} style={styles.clearRecordsButton}>
             {saving === 'clear-records'
@@ -399,17 +452,26 @@ export default function SettingsScreen() {
 
 const styles = StyleSheet.create({
   safeArea: { flex: 1, backgroundColor: colors.background },
-  content: { paddingHorizontal: 14, paddingTop: 8, paddingBottom: 112 },
-  eyebrow: { color: colors.primary, fontSize: 13, fontWeight: '800', letterSpacing: 1, marginBottom: 3 },
-  heading: { color: colors.ink, fontSize: 24, fontWeight: '800', letterSpacing: -0.5 },
-  subtitle: { color: colors.muted, fontSize: 15, marginTop: 3, marginBottom: 12 },
-  section: { backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, borderRadius: 14, padding: 12, marginBottom: 8 },
-  sectionTitle: { color: colors.ink, fontSize: 18, fontWeight: '800' },
+  content: { paddingHorizontal: 16, paddingTop: 12, paddingBottom: 124 },
+  pageHeader: { flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 16 },
+  pageHeaderIcon: { width: 48, height: 48, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
+  pageHeaderCopy: { flex: 1 },
+  eyebrow: { color: colors.primary, fontSize: 11, fontWeight: '800', letterSpacing: 1, marginBottom: 2 },
+  heading: { color: colors.ink, fontSize: 25, fontWeight: '800', letterSpacing: -0.5 },
+  subtitle: { color: colors.muted, fontSize: 14, marginTop: 2 },
+  section: { backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, borderRadius: 18, padding: 14, marginBottom: 12, ...designTokens.elevation.card },
+  sectionHeading: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 9 },
+  sectionIcon: { width: 36, height: 36, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
+  sectionHeadingCopy: { flex: 1, minWidth: 0 },
+  sectionTitle: { color: colors.ink, fontSize: 16, fontWeight: '800' },
+  sectionDescription: { color: colors.muted, fontSize: 12, lineHeight: 16, marginTop: 2 },
   subsectionTitle: { color: colors.ink, fontSize: 16, fontWeight: '800' },
   label: { color: colors.muted, fontSize: 14, marginTop: 10, marginBottom: 6 },
   choiceBlock: { marginTop: 2 },
   choiceRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 7 },
   choice: { flexGrow: 1, borderWidth: 1, borderColor: colors.border, borderRadius: 10, paddingHorizontal: 10, paddingVertical: 8, alignItems: 'center', justifyContent: 'center' },
+  themeSwatches: { flexDirection: 'row', gap: 5, marginBottom: 4 },
+  themeSwatch: { width: 10, height: 10, borderRadius: 5, borderWidth: 1, borderColor: '#B9A778' },
   choiceSelected: { backgroundColor: colors.primaryDark, borderColor: colors.primaryDark },
   choiceText: { color: colors.ink, fontSize: 14, fontWeight: '700', textAlign: 'center' },
   choiceTextSelected: { color: '#FFFFFF' },
