@@ -59,7 +59,9 @@ export async function loadSalonData() {
       fontSize: ['standard', 'large', 'extraLarge'].includes(savedPreferences.fontSize) ? savedPreferences.fontSize : initialSalonData.preferences.fontSize,
       highContrast: typeof savedPreferences.highContrast === 'boolean' ? savedPreferences.highContrast : initialSalonData.preferences.highContrast,
       largeTargets: typeof savedPreferences.largeTargets === 'boolean' ? savedPreferences.largeTargets : initialSalonData.preferences.largeTargets,
-      theme: ['system', 'light', 'soft', 'dark', 'gold'].includes(savedPreferences.theme) ? savedPreferences.theme : initialSalonData.preferences.theme,
+      theme: ['system', 'light', 'soft', 'rose', 'lavender', 'mint', 'ocean', 'sand', 'dark', 'graphite', 'gold'].includes(savedPreferences.theme)
+        ? savedPreferences.theme
+        : initialSalonData.preferences.theme,
     },
   });
   if (JSON.stringify(normalizedData) !== JSON.stringify(parsed)) await saveSalonData(normalizedData);

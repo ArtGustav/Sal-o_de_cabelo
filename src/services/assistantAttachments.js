@@ -1,8 +1,7 @@
 import * as FileSystem from 'expo-file-system/legacy';
-import { extractText, getDocumentProxy } from 'unpdf';
+import { inflate } from 'pako';
 
 const MAX_ATTACHMENT_BYTES = 5 * 1024 * 1024;
-const MAX_PDF_PAGES = 25;
 export const MAX_ATTACHMENT_TEXT_CHARS = 16_000;
 
 const textExtensions = new Set(['.txt', '.csv', '.tsv', '.json', '.md', '.xml', '.log']);
@@ -41,45 +40,76 @@ async function readPdf(uri) {
     encoding: FileSystem.EncodingType.Base64,
   });
   if (!encoded.trim()) throw new Error('O PDF está vazio ou não pôde ser lido.');
-
   const pdfData = decodeBase64(encoded);
-  let document;
+
+  let pdfText = '';
   try {
-    document = await getDocumentProxy(pdfData, {
-      verbosity: 0,
-      maxImageSize: 4_000_000,
-      isEvalSupported: false,
-      isOffscreenCanvasSupported: false,
-      isImageDecoderSupported: false,
-    });
-    const pageCount = Number(document.numPages) || 0;
-    if (pageCount < 1) throw new Error('O PDF não contém páginas legíveis.');
-
-    const pages = Array.from({ length: Math.min(pageCount, MAX_PDF_PAGES) }, (_, index) => index + 1);
-    const result = await extractText(document, { mergePages: true, pages });
-    const extracted = typeof result.text === 'string' ? result.text : '';
-    const limited = limitText(extracted);
-    if (!limited.text) {
-      throw new Error('Este PDF não tem texto extraível e pode ser escaneado ou conter apenas imagens. Faça OCR ou anexe um arquivo de texto.');
+    const latin1 = Array.from(pdfData, (byte) => String.fromCharCode(byte)).join('');
+    const streamPattern = /stream(?:\r\n|\n|\r)([\s\S]*?)(?:\r\n|\n|\r)endstream/g;
+    const streams = [];
+    let match;
+    while ((match = streamPattern.exec(latin1)) !== null) {
+      streams.push({
+        data: match[1],
+        start: match.index,
+      });
     }
 
-    return {
-      text: limited.text,
-      pageCount,
-      truncated: limited.truncated || pageCount > MAX_PDF_PAGES,
-    };
-  } catch (error) {
-    if (error instanceof Error && (
-      error.message.includes('PDF não')
-      || error.message.includes('PDF está')
-      || error.message.includes('Este PDF não tem')
-    )) {
-      throw error;
+    for (const stream of streams) {
+      const dictionary = latin1.slice(Math.max(0, stream.start - 500), stream.start);
+      let content = stream.data;
+      if (/\/Filter\s*\/FlateDecode|\/Filter\s*\[\s*\/FlateDecode/.test(dictionary)) {
+        try {
+          const rawBytes = Uint8Array.from(Array.from(stream.data, (char) => char.charCodeAt(0)));
+          const inflated = inflate(rawBytes);
+          let decoded = '';
+          const chunkSize = 8192;
+          for (let index = 0; index < inflated.length; index += chunkSize) {
+            decoded += String.fromCharCode(...inflated.subarray(index, index + chunkSize));
+          }
+          content = decoded;
+        } catch {
+          continue;
+        }
+      }
+
+      const textBlocks = content.match(/BT[\s\S]*?ET/g) || [];
+      for (const block of textBlocks) {
+        const strings = block.match(/\((?:\\.|[^\\)])*\)|<([0-9A-Fa-f]+)>/g) || [];
+        for (const item of strings) {
+          if (item.startsWith('<')) {
+            const hex = item.slice(1, -1);
+            let decoded = '';
+            for (let index = 0; index + 1 < hex.length; index += 2) {
+              decoded += String.fromCharCode(parseInt(hex.slice(index, index + 2), 16));
+            }
+            pdfText += decoded;
+          } else {
+            pdfText += item.slice(1, -1)
+              .replace(/\\([nrtbf])/g, (_, escaped) => ({ n: '\n', r: '\r', t: '\t', b: '\b', f: '\f' })[escaped])
+              .replace(/\\([()\\])/g, '$1');
+          }
+          pdfText += ' ';
+        }
+        pdfText += '\n';
+      }
     }
-    throw new Error('Não foi possível extrair texto deste PDF. Ele pode estar protegido, inválido ou conter apenas imagens.');
-  } finally {
-    if (document?.loadingTask) await document.loadingTask.destroy();
+  } catch {
+    throw new Error('Não foi possível extrair texto deste PDF. Ele pode estar protegido ou conter apenas imagens.');
   }
+
+  const limited = limitText(pdfText);
+  if (!limited.text) {
+    throw new Error('Este PDF não tem texto extraível e pode ser escaneado ou conter apenas imagens. Faça OCR ou anexe um arquivo de texto.');
+  }
+
+  const pageMatches = Array.from(encoded.matchAll(/\/Type\s*\/Page\b/g));
+  const pageCount = pageMatches.length > 0 ? pageMatches.length : 1;
+  return {
+    text: limited.text,
+    pageCount,
+    truncated: limited.truncated,
+  };
 }
 
 export async function readAssistantAttachment(asset) {

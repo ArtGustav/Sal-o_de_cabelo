@@ -4,6 +4,89 @@ import * as MediaLibrary from 'expo-media-library';
 import * as Sharing from 'expo-sharing';
 
 const PHOTO_DIRECTORY = `${FileSystem.documentDirectory}salon-client-photos/`;
+const IMAGE_EXTENSIONS = new Set(['jpg', 'jpeg', 'png', 'webp', 'heic', 'heif', 'gif', 'bmp']);
+
+function safeFileStem(value) {
+  const stem = value
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-zA-Z0-9_-]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 60);
+  return stem || 'imagem';
+}
+
+function isManagedPhotoUri(uri) {
+  return typeof uri === 'string'
+    && uri.toLowerCase().startsWith(PHOTO_DIRECTORY.toLowerCase());
+}
+
+export async function renameClientPhotoFile(uri, title, photoId) {
+  if (!isManagedPhotoUri(uri)) return { uri, previousUri: null };
+  if (typeof title !== 'string' || !title.trim() || title.length > 100) {
+    throw new Error('O nome da imagem deve ter entre 1 e 100 caracteres.');
+  }
+  if (typeof photoId !== 'string' || !photoId.trim()) {
+    throw new Error('Não foi possível identificar a imagem para renomear.');
+  }
+
+  const extension = uri.split(/[?#]/)[0].match(/\.([a-z0-9]{2,5})$/i)?.[1]?.toLowerCase();
+  if (!extension || !IMAGE_EXTENSIONS.has(extension)) {
+    throw new Error('A extensão desta imagem não é compatível com a renomeação.');
+  }
+
+  try {
+    const sourceInfo = await FileSystem.getInfoAsync(uri);
+    if (!sourceInfo.exists || sourceInfo.isDirectory) {
+      throw new Error('O arquivo original não está disponível no aparelho.');
+    }
+
+    const safeId = safeFileStem(photoId).slice(-24);
+    const baseName = `${safeFileStem(title.trim())}-${safeId}`;
+    let destination = '';
+    for (let suffix = 0; suffix < 100; suffix += 1) {
+      const suffixText = suffix === 0 ? '' : `-${suffix}`;
+      const candidate = `${PHOTO_DIRECTORY}${baseName}${suffixText}.${extension}`;
+      if (candidate === uri) return { uri, previousUri: null };
+      const candidateInfo = await FileSystem.getInfoAsync(candidate);
+      if (!candidateInfo.exists) {
+        destination = candidate;
+        break;
+      }
+    }
+    if (!destination) throw new Error('Não foi possível gerar um nome de arquivo exclusivo.');
+
+    await FileSystem.moveAsync({ from: uri, to: destination });
+    return { uri: destination, previousUri: uri };
+  } catch (error) {
+    if (error instanceof Error && (
+      error.message.includes('arquivo original')
+      || error.message.includes('extensão')
+      || error.message.includes('nome de arquivo exclusivo')
+    )) {
+      throw error;
+    }
+    throw new Error('Não foi possível renomear o arquivo da imagem. O nome atual foi mantido.');
+  }
+}
+
+export async function restoreClientPhotoFile(uri, previousUri) {
+  if (!isManagedPhotoUri(uri) || !isManagedPhotoUri(previousUri)) {
+    throw new Error('Não foi possível restaurar o caminho original da imagem.');
+  }
+  try {
+    const [currentInfo, previousInfo] = await Promise.all([
+      FileSystem.getInfoAsync(uri),
+      FileSystem.getInfoAsync(previousUri),
+    ]);
+    if (!currentInfo.exists || currentInfo.isDirectory || previousInfo.exists) {
+      throw new Error('Os arquivos não estão em um estado seguro para restauração.');
+    }
+    await FileSystem.moveAsync({ from: uri, to: previousUri });
+  } catch {
+    throw new Error('O salvamento falhou e não foi possível restaurar o arquivo antigo da imagem.');
+  }
+}
 
 function getExtension(asset) {
   const fileNameParts = asset.fileName?.split('.');

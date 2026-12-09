@@ -3,7 +3,6 @@ import { createNavigationContainerRef, DefaultTheme, NavigationContainer } from 
 import { createMaterialTopTabNavigator } from '@react-navigation/material-top-tabs';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import * as NavigationBar from 'expo-navigation-bar';
-import * as Notifications from 'expo-notifications';
 import { StatusBar } from 'expo-status-bar';
 import { Platform, StyleSheet } from 'react-native';
 import { SafeAreaProvider, initialWindowMetrics, useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -11,7 +10,13 @@ import { ActivityIndicator, Icon, Text, View } from './src/components/AdaptiveUI
 import QuickActionsFab from './src/components/QuickActionsFab';
 import { SalonProvider, useSalon } from './src/services/SalonContext';
 import { useAppearance } from './src/services/AppearanceContext';
-import colors, { designTokens } from './src/theme';
+import {
+  addNotificationResponseReceivedListener,
+  clearLastNotificationResponseAsync,
+  getLastNotificationResponseAsync,
+  setNotificationHandler,
+} from './src/services/notificationsApi';
+import colors, { designTokens, isDarkTheme } from './src/theme';
 import AgendaScreen from './src/screens/AgendaScreen';
 import ClientsScreen from './src/screens/ClientsScreen';
 import AssistantScreen from './src/screens/AssistantScreen';
@@ -44,14 +49,14 @@ function openAppointmentFromNotification(response) {
   } else {
     pendingAppointmentNotification = params;
   }
-  Notifications.clearLastNotificationResponseAsync()
+  clearLastNotificationResponseAsync()
     .catch((error) => console.warn('Não foi possível limpar a notificação já processada.', error));
 }
 
 function NotificationResponseBridge() {
   useEffect(() => {
     if (Platform.OS === 'web') return undefined;
-    Notifications.setNotificationHandler({
+    setNotificationHandler({
       handleNotification: async () => ({
         shouldShowBanner: true,
         shouldShowList: true,
@@ -59,8 +64,8 @@ function NotificationResponseBridge() {
         shouldSetBadge: false,
       }),
     });
-    const subscription = Notifications.addNotificationResponseReceivedListener(openAppointmentFromNotification);
-    Notifications.getLastNotificationResponseAsync()
+    const subscription = addNotificationResponseReceivedListener(openAppointmentFromNotification);
+    getLastNotificationResponseAsync()
       .then(openAppointmentFromNotification)
       .catch((error) => console.warn('Não foi possível ler o toque na notificação anterior.', error));
     return () => subscription.remove();
@@ -175,7 +180,7 @@ function RootNavigator() {
       onStateChange={() => setActiveRouteName(navigationRef.getCurrentRoute()?.name || '')}
       theme={{
         ...DefaultTheme,
-        dark: effectiveTheme === 'dark' || effectiveTheme === 'gold',
+        dark: isDarkTheme(effectiveTheme),
         colors: {
           ...DefaultTheme.colors,
           primary: colors.primary,
@@ -241,7 +246,7 @@ function AppStatusBar() {
       try {
         await Promise.all([
           NavigationBar.setBackgroundColorAsync(colors.background),
-          NavigationBar.setButtonStyleAsync(effectiveTheme === 'dark' || effectiveTheme === 'gold' ? 'light' : 'dark'),
+          NavigationBar.setButtonStyleAsync(isDarkTheme(effectiveTheme) ? 'light' : 'dark'),
         ]);
       } catch (error) {
         if (active) console.warn('Não foi possível atualizar a barra de navegação do Android.', error);
@@ -253,7 +258,7 @@ function AppStatusBar() {
 
   return (
     <StatusBar
-      style={effectiveTheme === 'dark' || effectiveTheme === 'gold' ? 'light' : 'dark'}
+      style={isDarkTheme(effectiveTheme) ? 'light' : 'dark'}
       backgroundColor={colors.background}
     />
   );

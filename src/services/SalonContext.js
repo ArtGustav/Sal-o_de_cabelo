@@ -4,6 +4,7 @@ import { normalizeClientPhotos } from './clientPhotos';
 import { parseCurrencyInput, toCurrencyNumber } from './currency';
 import { normalizeSalonData } from './dataNormalization';
 import { cancelAppointmentReminders, requestReminderPermission, scheduleAppointmentReminders } from './appointmentNotifications';
+import { renameClientPhotoFile, restoreClientPhotoFile } from './photoPicker';
 import { loadSalonData, saveSalonData } from './storage';
 
 const SalonContext = createContext(null);
@@ -59,13 +60,20 @@ export function SalonProvider({ children }) {
   }, []);
 
   const commit = useCallback(async (nextData) => {
+    const previousData = dataRef.current;
+    let optimisticData = null;
     try {
       const normalizedData = normalizeSalonData(nextData);
-      await saveSalonData(normalizedData);
+      optimisticData = normalizedData;
       dataRef.current = normalizedData;
       setData(normalizedData);
+      await saveSalonData(normalizedData);
       setError('');
     } catch (saveError) {
+      if (!optimisticData || dataRef.current === optimisticData) {
+        dataRef.current = previousData;
+        setData(previousData);
+      }
       setError(saveError.message || 'Não foi possível salvar as alterações.');
       throw saveError;
     }
@@ -471,26 +479,42 @@ export function SalonProvider({ children }) {
   }, [commit, data]);
 
   const updateClientPhotoTitle = useCallback(async (clientId, photoId, title) => {
-    const client = data.clients.find((item) => item.id === clientId);
+    const currentData = dataRef.current;
+    const client = currentData.clients.find((item) => item.id === clientId);
     if (!client) throw new Error('Cliente não encontrada para editar a foto.');
     const normalizedTitle = typeof title === 'string' ? title.trim() : '';
     if (!normalizedTitle) throw new Error('Informe um nome para esta foto.');
-    const photos = normalizeClientPhotos(client.photos, clientId);
-    if (!photos.some((photo) => photo.id === photoId)) {
-      throw new Error('Foto não encontrada no histórico da cliente.');
+    if (normalizedTitle.length > 100 || /[\u0000-\u001f\u007f]/.test(normalizedTitle)) {
+      throw new Error('O nome da imagem deve ter no máximo 100 caracteres e não pode conter caracteres de controle.');
     }
-    await commit({
-      ...data,
-      clients: data.clients.map((item) => item.id === clientId
-        ? {
-          ...item,
-          photos: photos.map((photo) => photo.id === photoId
-            ? { ...photo, title: normalizedTitle }
-            : photo),
+    const photos = normalizeClientPhotos(client.photos, clientId);
+    const photo = photos.find((item) => item.id === photoId);
+    if (!photo) throw new Error('Foto não encontrada no histórico da cliente.');
+
+    const renamedFile = await renameClientPhotoFile(photo.image, normalizedTitle, photo.id);
+    try {
+      await commit({
+        ...currentData,
+        clients: currentData.clients.map((item) => item.id === clientId
+          ? {
+            ...item,
+            photos: photos.map((itemPhoto) => itemPhoto.id === photoId
+              ? { ...itemPhoto, title: normalizedTitle, image: renamedFile.uri }
+              : itemPhoto),
+          }
+          : item),
+      });
+    } catch (saveError) {
+      if (renamedFile.previousUri) {
+        try {
+          await restoreClientPhotoFile(renamedFile.uri, renamedFile.previousUri);
+        } catch (restoreError) {
+          throw new Error(`${saveError.message || 'Não foi possível salvar o novo nome.'} ${restoreError.message}`);
         }
-        : item),
-    });
-  }, [commit, data]);
+      }
+      throw saveError;
+    }
+  }, [commit]);
 
   const addClientService = useCallback(async (clientId, details) => {
     const currentData = dataRef.current;

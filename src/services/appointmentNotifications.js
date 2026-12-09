@@ -1,5 +1,14 @@
 import { Platform } from 'react-native';
-import * as Notifications from 'expo-notifications';
+import {
+  AndroidImportance,
+  cancelScheduledNotificationAsync,
+  getPermissionsAsync,
+  requestPermissionsAsync,
+  scheduleNotificationAsync,
+  SchedulableTriggerInputTypes,
+  setNotificationCategoryAsync,
+  setNotificationChannelAsync,
+} from './notificationsApi';
 
 const CHANNEL_ID = 'appointment-reminders';
 const CATEGORY_ID = 'appointment-reminder';
@@ -14,7 +23,7 @@ export async function getReminderPermission() {
     return { granted: false, canAskAgain: false, unsupported: true };
   }
   try {
-    return await Notifications.getPermissionsAsync();
+    return await getPermissionsAsync();
   } catch {
     throw new Error('Não foi possível consultar a permissão de notificações neste aparelho.');
   }
@@ -31,22 +40,22 @@ export async function requestReminderPermission() {
 
   try {
     if (Platform.OS === 'android') {
-      await Notifications.setNotificationChannelAsync(CHANNEL_ID, {
+      await setNotificationChannelAsync(CHANNEL_ID, {
         name: 'Lembretes de agendamento',
-        importance: Notifications.AndroidImportance.HIGH,
+        importance: AndroidImportance.HIGH,
         vibrationPattern: [0, 250, 250, 250],
         lightColor: '#C99E47',
       });
     }
 
-    await Notifications.setNotificationCategoryAsync(CATEGORY_ID, [{
+    await setNotificationCategoryAsync(CATEGORY_ID, [{
       identifier: 'open-to-confirm',
       buttonTitle: 'Abrir para confirmar',
       options: { opensAppToForeground: true },
     }]);
 
-    const current = await Notifications.getPermissionsAsync();
-    const permission = current.granted ? current : await Notifications.requestPermissionsAsync();
+    const current = await getPermissionsAsync();
+    const permission = current.granted ? current : await requestPermissionsAsync();
     if (!permission.granted) {
       return {
         granted: false,
@@ -87,7 +96,7 @@ export async function scheduleAppointmentReminders(appointment) {
 
   let currentPermission;
   try {
-    currentPermission = await Notifications.getPermissionsAsync();
+    currentPermission = await getPermissionsAsync();
   } catch {
     return {
       ids: [],
@@ -106,7 +115,7 @@ export async function scheduleAppointmentReminders(appointment) {
     for (const reminder of reminders) {
       const time = appointmentDate.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
       const date = appointmentDate.toLocaleDateString('pt-BR', { day: '2-digit', month: 'long' });
-      ids.push(await Notifications.scheduleNotificationAsync({
+      ids.push(await scheduleNotificationAsync({
         content: {
           title: 'Confirmação de horário',
           body: `Peça a confirmação de ${appointment.clientName} para ${appointment.service}, marcado para ${date} às ${time} (${reminder.label}).`,
@@ -115,7 +124,7 @@ export async function scheduleAppointmentReminders(appointment) {
           sound: 'default',
         },
         trigger: {
-          type: Notifications.SchedulableTriggerInputTypes.DATE,
+          type: SchedulableTriggerInputTypes.DATE,
           date: reminder.triggerDate,
           ...(Platform.OS === 'android' ? { channelId: CHANNEL_ID } : {}),
         },
@@ -136,7 +145,7 @@ export async function cancelAppointmentReminders(ids) {
   if (validIds.length === 0 || Platform.OS === 'web') return { warning: '' };
 
   const results = await Promise.allSettled(
-    validIds.map((id) => Promise.resolve().then(() => Notifications.cancelScheduledNotificationAsync(id))),
+    validIds.map((id) => Promise.resolve().then(() => cancelScheduledNotificationAsync(id))),
   );
   return results.some((result) => result.status === 'rejected')
     ? { warning: 'Não foi possível cancelar um ou mais lembretes antigos.' }

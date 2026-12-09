@@ -2,12 +2,13 @@
   "expo": {
     "name": "Salão - IA Secretária",
     "slug": "salao-ia-secretaria",
-    "version": "1.0.0",
+    "version": "1.0.1",
     "orientation": "portrait",
     "userInterfaceStyle": "automatic",
     "icon": "./assets/brand-logo.png",
     "android": {
       "package": "com.artgustav.salaodecabeloia",
+      "versionCode": 2,
       "softwareKeyboardLayoutMode": "resize",
       "adaptiveIcon": {
         "foregroundImage": "./assets/brand-logo.png",

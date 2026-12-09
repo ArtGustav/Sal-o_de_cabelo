@@ -4,6 +4,7 @@ import DateTimePicker from '@react-native-community/datetimepicker';
 import { Platform, StyleSheet } from 'react-native';
 import { Icon, Pressable, Text, View } from './AdaptiveUI';
 import { useAppearance } from '../services/AppearanceContext';
+import { isDarkTheme } from '../theme';
 import colors from '../theme';
 
 function formatDate(value) {
@@ -92,7 +93,7 @@ export default function DateTimeField({ value, onChange, label = 'Data e horári
             onChange={updateIosPicker}
             textColor={palette.ink}
             accentColor={palette.accent}
-            themeVariant={effectiveTheme === 'dark' || effectiveTheme === 'gold' ? 'dark' : 'light'}
+            themeVariant={isDarkTheme(effectiveTheme) ? 'dark' : 'light'}
           />
         </View>
       )}

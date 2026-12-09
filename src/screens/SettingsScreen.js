@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Alert, StyleSheet } from 'react-native';
+import { Alert, StyleSheet, View as NativeView } from 'react-native';
 import { ActivityIndicator, Icon as Ionicons, Pressable, ScrollView, SafeAreaView, Switch, Text, TextInput, View } from '../components/AdaptiveUI';
 import { useSalon } from '../services/SalonContext';
 import { useAppearance } from '../services/AppearanceContext';
@@ -7,6 +7,20 @@ import { deleteGroqApiKey, getGroqApiKey, saveGroqApiKey } from '../services/gro
 import { getReminderPermission } from '../services/appointmentNotifications';
 import { DEFAULT_GROQ_MODEL, GROQ_MODELS } from '../data/groqModels';
 import colors, { designTokens } from '../theme';
+
+const themeOptions = [
+  { value: 'system', label: 'Automático', description: 'Segue a aparência do aparelho.', swatches: ['#FFFEFA', '#171716'] },
+  { value: 'light', label: 'Claro', description: 'Marfim e dourado clássico.', swatches: ['#F8F5EE', '#C99E47'] },
+  { value: 'soft', label: 'Suave', description: 'Tons quentes e aconchegantes.', swatches: ['#F0E7D5', '#D0A84D'] },
+  { value: 'rose', label: 'Rosé', description: 'Rosa queimado com detalhes elegantes.', swatches: ['#F8EEF0', '#9B5368'] },
+  { value: 'lavender', label: 'Lavanda', description: 'Lilás suave e violeta profundo.', swatches: ['#F1EFF8', '#655A9A'] },
+  { value: 'mint', label: 'Menta', description: 'Verde natural e fresco.', swatches: ['#EDF5F0', '#397456'] },
+  { value: 'ocean', label: 'Oceano', description: 'Azul-petróleo e tons aquáticos.', swatches: ['#EDF5F7', '#246D7A'] },
+  { value: 'sand', label: 'Areia', description: 'Neutros terrosos e madeira.', swatches: ['#F5F0E7', '#80643C'] },
+  { value: 'dark', label: 'Escuro', description: 'Preto e dourado tradicional.', swatches: ['#080808', '#D9B34F'] },
+  { value: 'graphite', label: 'Grafite', description: 'Carvão moderno com prata e ouro.', swatches: ['#11151A', '#8998AA'] },
+  { value: 'gold', label: 'Preto e ouro', description: 'Preto intenso e ouro luminoso.', swatches: ['#000000', '#FFDE8A'] },
+];
 
 function ChoiceRow({ label, value, options, onChange, disabled }) {
   return (
@@ -37,6 +51,47 @@ function ChoiceRow({ label, value, options, onChange, disabled }) {
           );
         })}
       </View>
+    </View>
+  );
+}
+
+function ThemeChoiceList({ value, onChange, disabled }) {
+  const { colors: palette } = useAppearance();
+  return (
+    <View style={styles.themeOptions}>
+      {themeOptions.map((option) => {
+        const selected = value === option.value;
+        return (
+          <Pressable
+            key={option.value}
+            onPress={() => onChange(option.value)}
+            disabled={disabled}
+            accessibilityRole="radio"
+            accessibilityState={{ checked: selected, disabled }}
+            accessibilityLabel={`${option.label}. ${option.description}`}
+            style={[
+              styles.themeOption,
+              selected && { backgroundColor: palette.soft, borderColor: palette.primary },
+              disabled && styles.disabled,
+            ]}
+          >
+            <View style={styles.themeOptionCopy}>
+              <Text style={styles.themeOptionTitle}>{option.label}</Text>
+              <Text style={styles.themeOptionDescription}>{option.description}</Text>
+            </View>
+            <View style={styles.themeOptionSwatches} accessibilityElementsHidden>
+              {option.swatches.map((swatch) => (
+                <NativeView key={swatch} style={[styles.themeSwatch, { backgroundColor: swatch, borderColor: palette.border }]} />
+              ))}
+            </View>
+            <Ionicons
+              name={selected ? 'checkmark-circle' : 'ellipse-outline'}
+              size={22}
+              color={selected ? palette.primary : palette.muted}
+            />
+          </Pressable>
+        );
+      })}
     </View>
   );
 }
@@ -314,16 +369,9 @@ export default function SettingsScreen() {
             title="Aparência"
             description="Cores inspiradas no preto e dourado da marca."
           />
-          <ChoiceRow
-            label="Tema visual"
+          <Text style={styles.label}>Tema visual</Text>
+          <ThemeChoiceList
             value={preferences.theme}
-            options={[
-              { value: 'system', label: 'Automático', swatches: ['#F8F5EE', '#080808'] },
-              { value: 'light', label: 'Claro', swatches: ['#F8F5EE', '#78520A'] },
-              { value: 'soft', label: 'Suave', swatches: ['#F0E7D5', '#D0A84D'] },
-              { value: 'dark', label: 'Escuro', swatches: ['#080808', '#D9B34F'] },
-              { value: 'gold', label: 'Preto e ouro', swatches: ['#000000', '#FFDE8A'] },
-            ]}
             onChange={(value) => savePreference('theme', value)}
             disabled={Boolean(saving)}
           />
@@ -475,6 +523,13 @@ const styles = StyleSheet.create({
   choiceSelected: { backgroundColor: colors.primaryDark, borderColor: colors.primaryDark },
   choiceText: { color: colors.ink, fontSize: 14, fontWeight: '700', textAlign: 'center' },
   choiceTextSelected: { color: '#FFFFFF' },
+  themeOptions: { gap: 7 },
+  themeOption: { minHeight: 60, flexDirection: 'row', alignItems: 'center', borderWidth: 1, borderColor: colors.border, borderRadius: 12, paddingVertical: 8, paddingHorizontal: 10, backgroundColor: colors.background },
+  themeOptionCopy: { flex: 1, minWidth: 0, paddingRight: 8 },
+  themeOptionTitle: { color: colors.ink, fontSize: 14, fontWeight: '800' },
+  themeOptionDescription: { color: colors.muted, fontSize: 12, lineHeight: 16, marginTop: 2 },
+  themeOptionSwatches: { flexDirection: 'row', gap: 4, marginRight: 9 },
+  themeSwatch: { width: 15, height: 15, borderRadius: 8, borderWidth: 1 },
   modelSaving: { flexDirection: 'row', alignItems: 'center', gap: 7 },
   settingRow: { flexDirection: 'row', alignItems: 'center', borderTopWidth: 1, borderTopColor: colors.border, marginTop: 10, paddingTop: 8 },
   settingCopy: { flex: 1, paddingRight: 8 },
